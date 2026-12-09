@@ -1,0 +1,160 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import {
+  adminCancelEvent, adminCreateEvent, adminEvents, adminRegAction, adminRegistrations, adminUpdateEvent,
+  type EventInput, type EventItem, type RegStatus, type Registration,
+} from '../lib/api'
+import { fmtDateTime, fmtMoney, toInputValue } from '../lib/format'
+
+const LABEL: Record<RegStatus, string> = {
+  reserved: 'Reserved, unpaid', payment_submitted: 'Needs review', confirmed: 'Confirmed', waitlisted: 'Waiting list', cancelled: 'Not joining',
+}
+const COLOR: Record<RegStatus, string> = {
+  reserved: 'bg-white/10 text-white/80', payment_submitted: 'bg-gold text-court', confirmed: 'bg-emerald-400/20 text-emerald-300',
+  waitlisted: 'bg-sky/20 text-sky', cancelled: 'bg-white/5 text-white/40',
+}
+const label = 'mb-1.5 block text-xs font-bold uppercase tracking-widest text-white/60'
+
+function EventForm({ initial, onSaved, onCancel }: { initial?: EventItem; onSaved: (e: EventItem) => void; onCancel: () => void }) {
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const f = new FormData(e.currentTarget)
+    const body: EventInput = {
+      title: String(f.get('title')).trim(), description: String(f.get('description')).trim(), venue: String(f.get('venue')).trim(),
+      starts_at: String(f.get('starts_at')), capacity: Number(f.get('capacity')), fee: Number(f.get('fee')),
+    }
+    setBusy(true); setErr('')
+    try { onSaved(initial ? await adminUpdateEvent(initial.id, body) : await adminCreateEvent(body)) } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-4 rounded-3xl bg-white/5 p-6 ring-1 ring-gold/40 sm:grid-cols-2">
+      <h3 className="font-display text-3xl sm:col-span-2">{initial ? 'EDIT EVENT' : 'NEW EVENT'}</h3>
+      <label className="sm:col-span-2"><span className={label}>Event name</span><input name="title" required maxLength={150} defaultValue={initial?.title} className="input" placeholder="Friday Fun Game" /></label>
+      <label><span className={label}>Date and time</span><input name="starts_at" type="datetime-local" required defaultValue={initial ? toInputValue(initial.starts_at) : ''} className="input" /></label>
+      <label><span className={label}>Venue</span><input name="venue" required maxLength={150} defaultValue={initial?.venue} className="input" placeholder="Court address" /></label>
+      <label><span className={label}>Places (max people)</span><input name="capacity" type="number" min={1} max={1000} required defaultValue={initial?.capacity ?? 12} className="input" /></label>
+      <label><span className={label}>Fee per person (RM, 0 = free)</span><input name="fee" type="number" min={0} step="0.01" required defaultValue={initial?.fee ?? 10} className="input" /></label>
+      <label className="sm:col-span-2"><span className={label}>Details</span><textarea name="description" rows={4} maxLength={2000} defaultValue={initial?.description ?? ''} className="input" placeholder="What to bring, skill level, rules..." /></label>
+      <p className="text-sm text-white/60 sm:col-span-2">Payment is due by <b>5PM the day before</b> the event. {initial ? '' : 'Every registered member is notified as soon as you create the event.'}</p>
+      {err && <p role="alert" className="rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike sm:col-span-2">{err}</p>}
+      <div className="flex gap-3 sm:col-span-2">
+        <button disabled={busy} className="btn-fire rounded-full px-8 py-3 font-bold transition hover:scale-105 disabled:opacity-60">{busy ? 'Saving...' : initial ? 'Save changes' : 'Create and notify members'}</button>
+        <button type="button" onClick={onCancel} className="rounded-full border border-white/25 px-6 py-3 font-bold hover:bg-white/10">Close</button>
+      </div>
+    </form>
+  )
+}
+
+function Participants({ ev, onChanged }: { ev: EventItem; onChanged: () => void }) {
+  const [rows, setRows] = useState<Registration[] | null>(null)
+  const [err, setErr] = useState('')
+  const load = useCallback(() => { adminRegistrations(ev.id).then(setRows).catch(x => setErr((x as Error).message)) }, [ev.id])
+  useEffect(load, [load])
+
+  async function act(r: Registration, action: 'approve' | 'reject' | 'remove' | 'refunded') {
+    setErr('')
+    let note: string | undefined
+    if (action === 'reject') { const n = window.prompt(`Reject ${r.member.name}'s payment? Note for the member (optional):`); if (n === null) return; note = n.trim() || undefined }
+    if (action === 'remove' && !window.confirm(`Remove ${r.member.name} from this event?${r.refund_needed || r.status === 'confirmed' || r.status === 'payment_submitted' ? ' They have paid, so a refund will be flagged.' : ''}`)) return
+    try { await adminRegAction(r.id, action, note); load(); onChanged() } catch (x) { setErr((x as Error).message) }
+  }
+
+  if (!rows) return <p className="text-white/60">{err || 'Loading participants...'}</p>
+  const shown = rows.filter(r => r.status !== 'cancelled' || r.refund_needed || r.refunded)
+  const declined = rows.length - shown.length
+  return (
+    <div>
+      {err && <p role="alert" className="mb-3 rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
+      <div className="overflow-x-auto rounded-2xl ring-1 ring-white/10">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-white/10 text-xs uppercase tracking-widest text-white/60"><tr>{['Member', 'Status', 'Payment', 'Pay by', ''].map(h => <th key={h} className="px-4 py-3">{h}</th>)}</tr></thead>
+          <tbody>
+            {shown.map(r => (
+              <tr key={r.id} className="border-t border-white/10 align-top">
+                <td className="px-4 py-3"><div className="font-semibold">{r.member.name}</div><div className="text-white/60">{r.member.email} · {r.member.phone}</div></td>
+                <td className="px-4 py-3">
+                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${COLOR[r.status]}`}>{LABEL[r.status]}{r.waitlist_position ? ` #${r.waitlist_position}` : ''}</span>
+                  {r.lapsed && r.status === 'waitlisted' && <div className="mt-1 text-xs text-white/50">did not pay in time</div>}
+                  {r.refund_needed && <div className="mt-1 text-xs font-bold text-spike">Refund RM{r.amount} due</div>}
+                  {r.refunded && <div className="mt-1 text-xs text-emerald-300">Refunded</div>}
+                </td>
+                <td className="px-4 py-3 text-white/80">
+                  {r.status === 'payment_submitted' ? <span>Says the receipt was sent on WhatsApp</span> : <span className="text-white/40">-</span>}
+                </td>
+                <td className="px-4 py-3 text-white/70">{r.pay_by && r.status === 'reserved' ? fmtDateTime(r.pay_by) : '-'}</td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-wrap gap-2">
+                    {r.status === 'payment_submitted' && <><button onClick={() => act(r, 'approve')} className="rounded-full bg-emerald-400 px-4 py-1.5 text-xs font-bold text-court">Approve</button><button onClick={() => act(r, 'reject')} className="rounded-full bg-spike/20 px-4 py-1.5 text-xs font-bold text-spike">Reject</button></>}
+                    {r.refund_needed && <button onClick={() => act(r, 'refunded')} className="rounded-full bg-gold px-4 py-1.5 text-xs font-bold text-court">Mark refunded</button>}
+                    {r.status !== 'cancelled' && <button onClick={() => act(r, 'remove')} className="text-xs text-white/50 hover:text-spike hover:underline">Remove</button>}
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {shown.length === 0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-white/50">Nobody has responded yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {declined > 0 && <p className="mt-2 text-xs text-white/40">{declined} member{declined === 1 ? '' : 's'} said they are not joining.</p>}
+    </div>
+  )
+}
+
+export default function AdminEvents({ onChanged }: { onChanged: () => void }) {
+  const [list, setList] = useState<EventItem[] | null>(null)
+  const [form, setForm] = useState<'new' | number | null>(null)
+  const [open, setOpen] = useState<number | null>(null)
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+  const load = useCallback(() => { adminEvents().then(setList).catch(x => setErr((x as Error).message)) }, [])
+  useEffect(load, [load])
+  const refresh = () => { load(); onChanged() }
+
+  async function cancel(ev: EventItem) {
+    if (!window.confirm(`Cancel "${ev.title}"? Everyone who signed up is notified, and anyone who paid is flagged for a refund.`)) return
+    try { await adminCancelEvent(ev.id); refresh() } catch (x) { setErr((x as Error).message) }
+  }
+
+  return (
+    <div className="space-y-5">
+      {msg && <p role="status" className="rounded-xl bg-emerald-400/20 px-4 py-2 text-sm text-emerald-300">{msg}</p>}
+      {err && <p role="alert" className="rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
+
+      {form === 'new'
+        ? <EventForm onCancel={() => setForm(null)} onSaved={() => { setForm(null); setMsg('Event created. All registered members have been notified.'); refresh() }} />
+        : <button onClick={() => { setForm('new'); setMsg('') }} className="btn-fire rounded-full px-7 py-3 font-bold transition hover:scale-105">+ Create event</button>}
+
+      {!list ? <p className="text-white/60">Loading events...</p> : list.length === 0 && <p className="rounded-3xl bg-gradient-to-br from-white/[.06] to-spike/10 p-10 text-center ring-1 ring-gold/15 text-white/60">No events yet.</p>}
+
+      {list?.map(ev => {
+        const past = new Date(ev.starts_at) < new Date()
+        return (
+          <div key={ev.id} className="rounded-3xl border-t border-gold/40 bg-gradient-to-br from-white/[.07] to-spike/10 p-5 ring-1 ring-gold/15">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="font-display text-3xl">{ev.title}{ev.status === 'cancelled' && <span className="ml-3 rounded-full bg-spike/20 px-3 py-1 align-middle font-body text-xs font-bold text-spike">CANCELLED</span>}{past && ev.status !== 'cancelled' && <span className="ml-3 rounded-full bg-white/10 px-3 py-1 align-middle font-body text-xs font-bold text-white/60">PAST</span>}</h3>
+                <p className="text-gold">{fmtDateTime(ev.starts_at)}</p>
+                <p className="text-sm text-white/60">{ev.venue} · {fmtMoney(ev.fee)} · pay by {fmtDateTime(ev.payment_deadline)}</p>
+              </div>
+              <div className="text-right text-sm">
+                <div><b className="font-display text-3xl text-gold">{ev.holding}</b><span className="text-white/60"> / {ev.capacity} places</span></div>
+                <div className="text-white/60">{ev.confirmed} confirmed · {ev.waitlist} waiting</div>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {!!ev.needs_review && <span className="rounded-full bg-gold px-3 py-1 text-xs font-bold text-court">{ev.needs_review} payment{ev.needs_review === 1 ? '' : 's'} to review</span>}
+              {!!ev.refunds_due && <span className="rounded-full bg-spike/20 px-3 py-1 text-xs font-bold text-spike">{ev.refunds_due} refund{ev.refunds_due === 1 ? '' : 's'} due</span>}
+              <button onClick={() => setOpen(open === ev.id ? null : ev.id)} className="rounded-full bg-white/10 px-4 py-1.5 text-sm font-bold hover:bg-white/20">{open === ev.id ? 'Hide participants' : 'Participants'}</button>
+              {ev.status === 'published' && !past && <><button onClick={() => { setForm(ev.id); setMsg('') }} className="rounded-full bg-white/10 px-4 py-1.5 text-sm font-bold hover:bg-white/20">Edit</button><button onClick={() => cancel(ev)} className="px-3 py-1.5 text-sm text-spike hover:underline">Cancel event</button></>}
+            </div>
+            {form === ev.id && <div className="mt-4"><EventForm initial={ev} onCancel={() => setForm(null)} onSaved={() => { setForm(null); setMsg('Event updated.'); refresh() }} /></div>}
+            {open === ev.id && <div className="mt-4"><Participants ev={ev} onChanged={refresh} /></div>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}

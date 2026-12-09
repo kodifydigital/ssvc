@@ -1,0 +1,36 @@
+import { useEffect } from 'react'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import Lenis from 'lenis'
+import Nav from './components/Nav'
+import ScrollBall from './components/ScrollBall'
+import Landing from './pages/Landing'
+import { Login, Register } from './pages/Auth'
+import { Pay, StatusPage } from './pages/Member'
+import Events from './pages/Events'
+import { AdminDashboard, AdminLogin } from './pages/Admin'
+
+export default function App() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    const lenis = new Lenis({ lerp: 0.09 })
+    let raf = requestAnimationFrame(function loop(t) { lenis.raf(t); raf = requestAnimationFrame(loop) })
+    return () => { cancelAnimationFrame(raf); lenis.destroy() }
+  }, [])
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
+  return (
+    <>
+      {!pathname.startsWith('/admin') && <Nav />}
+      {pathname === '/' && <ScrollBall />}
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/pay" element={<Pay />} />
+        <Route path="/status" element={<StatusPage />} />
+        <Route path="/events" element={<Events />} />
+        <Route path="/admin/login" element={<AdminLogin />} />
+        <Route path="/admin" element={<AdminDashboard />} />
+      </Routes>
+    </>
+  )
+}
