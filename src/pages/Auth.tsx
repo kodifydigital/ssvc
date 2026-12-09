@@ -1,7 +1,9 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
+import { SignIn, SignUp } from '@clerk/clerk-react'
+import { clerkAppearance } from '../lib/clerk'
 import { motion } from 'framer-motion'
-import { ApiError, MEMBERSHIP, POSITIONS, login, register } from '../lib/api'
+import { ApiError, MEMBERSHIP, POSITIONS, register, useMe } from '../lib/api'
 import { usePaymentSettings } from '../components/PaymentPanel'
 import { fmtMoney } from '../lib/format'
 
@@ -44,23 +46,22 @@ function Choice({ label, value, onChange, options }: { label: string; value: boo
 }
 
 interface Data {
-  email: string; name: string; ic: string; birthday: string; phone: string; gender: string
+  name: string; ic: string; birthday: string; phone: string; gender: string
   hasPlayed?: boolean; positions: string[]; playedTournament?: boolean; otherClub: string
   reason: string; readyTraining?: boolean; readyTournament?: boolean; agree?: boolean
-  password: string; confirm: string
 }
 
 const STEPS = ['Maklumat Peribadi', 'Maklumat Sukan', 'Maklumat Keahlian']
-const PERSONAL = ['email', 'name', 'ic_number', 'phone', 'gender', 'birthday']
+const PERSONAL = ['name', 'ic_number', 'phone', 'gender', 'birthday']
 
-export function Register() {
+function ProfileForm() {
   const nav = useNavigate()
   const cfg = usePaymentSettings()
   const form = useRef<HTMLFormElement>(null)
   const [step, setStep] = useState(0)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const [d, setD] = useState<Data>({ email: '', name: '', ic: '', birthday: '', phone: '', gender: '', positions: [], otherClub: '', reason: '', password: '', confirm: '' })
+  const [d, setD] = useState<Data>({ name: '', ic: '', birthday: '', phone: '', gender: '', positions: [], otherClub: '', reason: '' })
   const set = <K extends keyof Data>(k: K, v: Data[K]) => setD(x => ({ ...x, [k]: v }))
   const icDigits = d.ic.replace(/\D/g, '')
 
@@ -75,8 +76,6 @@ export function Register() {
     if (step === 2) {
       if (d.readyTraining === undefined || d.readyTournament === undefined || d.agree === undefined) return 'Please answer all the questions.'
       if (!d.agree) return 'You need to agree to follow the club rules to become a member.'
-      if (d.password.length < 8) return 'Password must be at least 8 characters.'
-      if (d.password !== d.confirm) return 'Passwords do not match.'
     }
     return ''
   }
@@ -90,10 +89,9 @@ export function Register() {
     setBusy(true)
     try {
       await register({
-        email: d.email.trim(), name: d.name.trim(), ic_number: icDigits, birthday: d.birthday, phone: d.phone, gender: d.gender,
+        name: d.name.trim(), ic_number: icDigits, birthday: d.birthday, phone: d.phone, gender: d.gender,
         has_played: d.hasPlayed, positions: d.positions, played_tournament: d.playedTournament, other_club_experience: d.otherClub.trim(),
         join_reason: d.reason.trim(), ready_training: d.readyTraining, ready_tournament: d.readyTournament, agreed_rules: d.agree,
-        password: d.password, password_confirmation: d.confirm,
       })
       nav('/status')
     } catch (x) {
@@ -103,7 +101,7 @@ export function Register() {
   }
 
   return (
-    <Shell title="JOIN THE TEAM" sub="Pendaftaran keahlian SSVC. You can pay now or later.">
+    <Shell title="JOIN THE TEAM" sub="Pendaftaran keahlian SSVC. Almost done: tell us about you. You can pay now or later.">
       <ol className="mb-2 flex gap-2 sm:mb-6" aria-label="Registration steps">
         {STEPS.map((s, i) => (
           <li key={s} className="flex-1">
@@ -117,7 +115,6 @@ export function Register() {
       <form ref={form} onSubmit={submit} className="space-y-4">
         {step === 0 && (
           <>
-            <Field label="Email"><input type="email" required value={d.email} onChange={e => set('email', e.target.value)} className="input" placeholder="you@email.com" autoComplete="email" /></Field>
             <Field label="Nama penuh (huruf besar)" hint="Full name, in capital letters"><input required value={d.name} onChange={e => set('name', e.target.value.toUpperCase())} className="input uppercase" placeholder="NAMA PENUH" autoComplete="name" maxLength={120} /></Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="No. kad pengenalan" hint="IC number, 12 digits"><input required value={d.ic} onChange={e => set('ic', e.target.value)} className="input" placeholder="000501-10-1234" inputMode="numeric" pattern="[0-9\- ]{12,16}" maxLength={16} /></Field>
@@ -162,10 +159,6 @@ export function Register() {
             <Choice label="Bersedia menghadiri latihan secara berkala?" value={d.readyTraining} onChange={v => set('readyTraining', v)} options={['YA', 'TIDAK']} />
             <Choice label="Bersedia menyertai kejohanan mewakili SSVC?" value={d.readyTournament} onChange={v => set('readyTournament', v)} options={['YA', 'TIDAK']} />
             <Choice label="Bersetuju mematuhi peraturan kelab?" value={d.agree} onChange={v => set('agree', v)} options={['YA', 'TIDAK']} />
-            <div className="grid gap-4 border-t border-white/10 pt-4 sm:grid-cols-2">
-              <Field label="Password"><input type="password" required minLength={8} value={d.password} onChange={e => set('password', e.target.value)} className="input" placeholder="Min 8 characters" autoComplete="new-password" /></Field>
-              <Field label="Confirm password"><input type="password" required value={d.confirm} onChange={e => set('confirm', e.target.value)} className="input" autoComplete="new-password" /></Field>
-            </div>
             <div className="rounded-2xl bg-gold/10 px-5 py-4 ring-1 ring-gold/40">
               <div className="flex items-baseline justify-between"><span className="font-display text-2xl">{MEMBERSHIP.name}</span><span className="font-display text-3xl text-gold">{cfg ? fmtMoney(cfg.price) : ''} <span className="font-body text-sm text-white/60">/ {MEMBERSHIP.per}</span></span></div>
               <p className="mt-1 text-sm text-white/70">Pay any time after signing up. Your 12 months start from the day you pay, and events unlock once you are a paid member.</p>
@@ -178,31 +171,32 @@ export function Register() {
 
         <div className="flex gap-3">
           {step > 0 && <button type="button" onClick={() => { setErr(''); setStep(step - 1) }} className="rounded-full border border-white/25 px-6 py-3.5 font-bold hover:bg-white/10">Back</button>}
-          <button disabled={busy} className="btn-fire flex-1 rounded-full py-3.5 font-bold transition hover:scale-[1.02] disabled:opacity-60">{step < 2 ? 'Next' : busy ? 'Creating account...' : 'Create my account'}</button>
+          <button disabled={busy} className="btn-fire flex-1 rounded-full py-3.5 font-bold transition hover:scale-[1.02] disabled:opacity-60">{step < 2 ? 'Next' : busy ? 'Saving...' : 'Finish registration'}</button>
         </div>
-        <p className="text-center text-sm text-white/60">Already a member? <Link to="/login" className="font-bold text-gold">Log in</Link></p>
-      </form>
+              </form>
+    </Shell>
+  )
+}
+
+export function Register() {
+  const { user, signedIn, loaded } = useMe()
+  if (!loaded || (signedIn && user === undefined)) return null
+  if (user) return <Navigate to="/status" />
+  if (signedIn) return <ProfileForm />
+  return (
+    <Shell title="JOIN THE TEAM" sub="Step 1: create your SSVC account. Step 2: tell us about you.">
+      <SignUp routing="hash" signInUrl="/login" forceRedirectUrl="/register" appearance={clerkAppearance} />
     </Shell>
   )
 }
 
 export function Login() {
-  const nav = useNavigate()
-  const [err, setErr] = useState('')
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const f = new FormData(e.currentTarget)
-    try { await login(String(f.get('email')), String(f.get('password'))); nav('/status') } catch (x) { setErr((x as Error).message) }
-  }
+  const { user, signedIn, loaded } = useMe()
+  if (!loaded || (signedIn && user === undefined)) return null
+  if (signedIn) return <Navigate to={user ? '/status' : '/register'} />
   return (
     <Shell title="WELCOME BACK" sub="Log in to see your membership.">
-      <form onSubmit={submit} className="space-y-4">
-        <Field label="Email"><input name="email" type="email" required className="input" autoComplete="email" /></Field>
-        <Field label="Password"><input name="password" type="password" required className="input" autoComplete="current-password" /></Field>
-        {err && <p role="alert" className="rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
-        <button className="btn-fire w-full rounded-full py-3.5 font-bold transition hover:scale-[1.02]">Log in</button>
-        <p className="text-center text-sm text-white/60">New here? <Link to="/register" className="font-bold text-gold">Join now</Link></p>
-      </form>
+      <SignIn routing="hash" signUpUrl="/register" forceRedirectUrl="/status" appearance={clerkAppearance} />
     </Shell>
   )
 }

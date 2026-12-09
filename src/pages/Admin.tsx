@@ -1,9 +1,11 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react'
+import { SignIn } from '@clerk/clerk-react'
+import { clerkAppearance } from '../lib/clerk'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import AdminEvents from './AdminEvents'
 import {
-  adminApprove, adminMembers, adminReject, adminStats, hasToken, login, logout, paymentSettings, saveSettings, useMe,
+  adminApprove, adminMembers, adminReject, adminStats, logout, paymentSettings, saveSettings, useMe,
   type Member, type PaymentSettings, type Stats, type Status,
 } from '../lib/api'
 
@@ -14,27 +16,21 @@ const COLOR: Record<Status, string> = {
 }
 
 export function AdminLogin() {
-  const nav = useNavigate()
-  const [err, setErr] = useState('')
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const f = new FormData(e.currentTarget)
-    try {
-      const u = await login(String(f.get('email')), String(f.get('password')))
-      if (u.role !== 'admin') { await logout(); throw new Error('This account is not an admin.') }
-      nav('/admin')
-    } catch (x) { setErr((x as Error).message) }
-  }
+  const { user, signedIn, loaded } = useMe()
+  if (!loaded || (signedIn && user === undefined)) return null
+  if (user?.role === 'admin') return <Navigate to="/admin" />
   return (
-    <div className="grid min-h-screen place-items-center px-5">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-[2rem] border-t-2 border-gold/60 bg-gradient-to-br from-white/[.09] to-spike/15 p-8 ring-1 ring-gold/25 shadow-[0_0_60px_rgba(229,37,27,.2)]">
-        <img src="/logo.jpg" alt="SSVC logo" className="h-20 w-20 rounded-2xl" />
+    <div className="grid min-h-screen place-items-center px-5 py-10">
+      <div className="w-full max-w-sm space-y-4 text-center">
+        <img src="/logo.jpg" alt="SSVC logo" className="mx-auto h-20 w-20 rounded-2xl" />
         <h1 className="font-display text-5xl">ADMIN <span className="text-gold">CONSOLE</span></h1>
-        <input name="email" type="email" required placeholder="Admin email" className="input" />
-        <input name="password" type="password" required placeholder="Password" className="input" />
-        {err && <p role="alert" className="rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
-        <button className="btn-fire w-full rounded-full py-3 font-bold">Sign in</button>
-      </form>
+        {signedIn ? (
+          <div className="space-y-4 rounded-2xl bg-spike/15 p-6 ring-1 ring-spike/40">
+            <p>This account is not an admin. Sign out and use the admin email.</p>
+            <button onClick={() => void logout()} className="btn-fire w-full rounded-full py-3 font-bold">Sign out</button>
+          </div>
+        ) : <SignIn routing="hash" forceRedirectUrl="/admin" appearance={clerkAppearance} />}
+      </div>
     </div>
   )
 }
@@ -68,7 +64,7 @@ export function AdminDashboard() {
     return () => clearTimeout(t)
   }, [isAdmin, tab, q, filter, stats])
 
-  if (!hasToken() || user === null || (user && !isAdmin)) return <Navigate to="/admin/login" />
+  if (user === null || (user && !isAdmin)) return <Navigate to="/admin/login" />
   if (!user) return null
 
   async function act(m: Member, kind: 'approve' | 'reject') {

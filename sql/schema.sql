@@ -1,0 +1,78 @@
+-- SSVC database (Neon Postgres). The API also runs this automatically (see server/db.js), so it is safe to re-run.
+create table if not exists users (
+  id serial primary key,
+  clerk_id text unique not null,
+  name text not null,
+  email text unique not null,
+  phone text,
+  gender text,
+  birthday date,
+  role text not null default 'member',
+  plan text,
+  status text not null default 'pending_payment',
+  membership_starts_at date,
+  membership_ends_at date,
+  ic_number text unique,
+  has_played boolean,
+  positions jsonb not null default '[]',
+  played_tournament boolean,
+  other_club_experience text,
+  join_reason text,
+  ready_training boolean,
+  ready_tournament boolean,
+  agreed_rules boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create table if not exists payments (
+  id serial primary key,
+  user_id int not null references users(id) on delete cascade,
+  plan text not null default 'yearly',
+  amount numeric(10,2) not null,
+  status text not null default 'pending',
+  note text,
+  reviewed_by int,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create table if not exists settings (key text primary key, value text);
+create table if not exists events (
+  id serial primary key,
+  title text not null,
+  description text,
+  venue text not null,
+  starts_at timestamptz not null,
+  payment_deadline timestamptz not null,
+  capacity int not null,
+  fee numeric(10,2) not null default 0,
+  status text not null default 'published',
+  created_by int,
+  created_at timestamptz not null default now()
+);
+create table if not exists event_registrations (
+  id serial primary key,
+  event_id int not null references events(id) on delete cascade,
+  user_id int not null references users(id) on delete cascade,
+  status text not null,
+  amount numeric(10,2) not null default 0,
+  pay_by timestamptz,
+  waitlisted_at timestamptz,
+  lapsed boolean not null default false,
+  reference text,
+  note text,
+  refund_needed boolean not null default false,
+  refunded_at timestamptz,
+  reviewed_by int,
+  reviewed_at timestamptz,
+  unique (event_id, user_id)
+);
+create table if not exists notifications (
+  id bigserial primary key,
+  user_id int not null references users(id) on delete cascade,
+  kind text not null,
+  title text not null,
+  body text not null,
+  event_id int,
+  read_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists notifications_user on notifications (user_id, id desc);

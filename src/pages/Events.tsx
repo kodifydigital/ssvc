@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import PaymentPanel, { WhatsAppLinks, usePaymentSettings } from '../components/PaymentPanel'
-import { events, hasToken, joinEvent, leaveEvent, payEvent, useMe, type EventItem } from '../lib/api'
+import { events, joinEvent, leaveEvent, payEvent, useMe, type EventItem } from '../lib/api'
 import type { PaymentSettings } from '../lib/api'
 import { fmtDateTime, fmtMoney } from '../lib/format'
 
@@ -94,7 +94,7 @@ function EventCard({ ev, cfg, onChange }: { ev: EventItem; cfg: PaymentSettings;
 }
 
 export default function Events() {
-  const { user } = useMe()
+  const { user, signedIn } = useMe()
   const cfg = usePaymentSettings()
   const [items, setItems] = useState<EventItem[] | null>(null)
   const [err, setErr] = useState('')
@@ -102,7 +102,7 @@ export default function Events() {
   const load = useCallback(() => { events().then(setItems).catch(x => setErr((x as Error).message)) }, [])
   useEffect(() => { if (!active) return; load(); const t = setInterval(load, 60_000); return () => clearInterval(t) }, [load, active])
 
-  if (!hasToken() || user === null) return <Navigate to="/login" />
+  if (user === null) return <Navigate to={signedIn ? '/register' : '/login'} />
   if (user?.role === 'admin') return <Navigate to="/admin" />
 
   return (

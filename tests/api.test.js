@@ -1,0 +1,216 @@
+// API tests against an in-memory Postgres (PGlite). Run: npm test
+import { test, before, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { PGlite } from '@electric-sql/pglite'
+import { setDb, query } from '../server/db.js'
+import { setIdentityResolver } from '../server/auth.js'
+import { handle } from '../server/app.js'
+
+process.env.ADMIN_EMAILS = 'admin@ssvc.test'
+let lite, as = 'admin'
+const IDS = {
+  admin: { clerkId: 'c_admin', email: 'admin@ssvc.test', name: 'Admin' },
+  ann: { clerkId: 'c_ann', email: 'ann@x.test', name: 'Ann' },
+  bob: { clerkId: 'c_bob', email: 'bob@x.test', name: 'Bob' },
+  cat: { clerkId: 'c_cat', email: 'cat@x.test', name: 'Cat' },
+}
+const api = async (method, path, body, who = as) => {
+  as = who
+  const [p, qs] = path.split('?')
+  return handle({ method, path: p, headers: {}, query: Object.fromEntries(new URLSearchParams(qs || '')), body })
+}
+
+before(async () => {
+  lite = new PGlite()
+  const opt = { parsers: { 1082: v => v, 1700: v => parseFloat(v) } }
+  setDb({
+    query: async (t, p = []) => (await lite.query(t, p, opt)).rows,
+    tx: fn => lite.transaction(t => fn(async (text, p = []) => (await t.query(text, p, opt)).rows)),
+  })
+  setIdentityResolver(async () => IDS[as] || null)
+})
+beforeEach(async () => {
+  await handle({ method: 'GET', path: '/payment-settings' }) // ensures schema
+  await lite.exec('truncate users, payments, settings, events, event_registrations, notifications restart identity cascade')
+})
+
+const profile = (n, extra = {}) => ({
+  name: `member ${n}`, ic_number: `9001011234${String(n).padStart(2, '0')}`, has_played: true, positions: ['Setter'], played_tournament: false,
+  other_club_experience: 'none', join_reason: 'fun', ready_training: true, ready_tournament: true, agreed_rules: true,
+  phone: '012-3456789', gender: 'Male', birthday: '1995-05-05', ...extra,
+})
+async function signUp(who, n) {
+  const r = await api('POST', '/register', profile(n), who)
+  assert.equal(r.status, 201, JSON.stringify(r.body))
+  return r.body.user
+}
+async function activate(who, n) {
+  const u = await signUp(who, n)
+  await api('POST', '/payments', undefined, who)
+  const r = await api('POST', `/admin/members/${u.id}/approve`, undefined, 'admin')
+  assert.equal(r.body.user.status, 'active')
+  return u
+}
+const future = (days, hour = 19) => { // club-time string 'YYYY-MM-DDTHH:00', `days` from now
+  const d = new Date(Date.now() + 8 * 3600e3 + days * 86400e3)
+  return `${d.toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00`
+}
+async function newEvent(over = {}) {
+  const r = await api('POST', '/admin/events', { title: 'Friendly', description: '', venue: 'Hall', starts_at: future(5), capacity: 2, fee: 10, ...over }, 'admin')
+  assert.equal(r.status, 201, JSON.stringify(r.body))
+  return r.body
+}
+
+test('unauthenticated and unregistered users', async () => {
+  as = null
+  assert.equal((await api('GET', '/me', undefined, null)).status, 401)
+  const r = await api('GET', '/me', undefined, 'ann')
+  assert.equal(r.body.user, null)
+  assert.equal((await api('GET', '/events', undefined, 'ann')).status, 403)
+})
+
+test('admin row is created automatically for ADMIN_EMAILS only', async () => {
+  const r = await api('GET', '/me', undefined, 'admin')
+  assert.equal(r.body.user.role, 'admin')
+  assert.equal((await api('GET', '/admin/stats', undefined, 'admin')).status, 200)
+  await signUp('ann', 1)
+  assert.equal((await api('GET', '/admin/stats', undefined, 'ann')).status, 403)
+})
+
+test('registration validates and rejects duplicate IC', async () => {
+  const bad = await api('POST', '/register', { ...profile(1), ic_number: '123', positions: [] }, 'ann')
+  assert.equal(bad.status, 422)
+  assert.ok(bad.body.errors.ic_number && bad.body.errors.positions)
+  const u = await signUp('ann', 1)
+  assert.equal(u.name, 'MEMBER 1')
+  assert.equal(u.status, 'pending_payment')
+  const dup = await api('POST', '/register', profile(1), 'bob')
+  assert.equal(dup.status, 422)
+  assert.match(dup.body.message, /IC/)
+  assert.equal((await api('POST', '/register', profile(2), 'ann')).status, 422) // already registered
+})
+
+test('pay later, send receipt, admin approves: 12 months from payment date; price editable', async () => {
+  const u = await signUp('ann', 1)
+  assert.equal((await api('GET', '/payment-settings')).body.price, 50)
+  assert.equal((await api('POST', '/admin/settings', { price: 65, whatsapp_1_label: 'Treasurer', whatsapp_1_url: 'https://wa.me/60123' }, 'admin')).body.price, 65)
+  assert.equal((await api('POST', '/admin/settings', { whatsapp_2_url: 'https://evil.example/x' }, 'admin')).status, 422)
+  assert.equal((await api('POST', '/admin/settings', { price: 65 }, 'ann')).status, 403)
+  const pay = await api('POST', '/payments', undefined, 'ann')
+  assert.equal(pay.body.user.status, 'awaiting_approval')
+  assert.equal((await api('POST', '/payments', undefined, 'ann')).status, 422)
+  assert.equal((await api('GET', '/admin/stats', undefined, 'admin')).body.needs_review, 1)
+  const ok = await api('POST', `/admin/members/${u.id}/approve`, undefined, 'admin')
+  assert.equal(ok.body.user.status, 'active')
+  const s = ok.body.user.membership_starts_at, e = ok.body.user.membership_ends_at
+  assert.equal(Number(e.slice(0, 4)) - Number(s.slice(0, 4)), 1)
+  assert.equal(e.slice(5), s.slice(5))
+  const st = (await api('GET', '/admin/stats', undefined, 'admin')).body
+  assert.equal(st.revenue, 65); assert.equal(st.active, 1)
+  assert.equal((await api('GET', '/admin/members?status=active', undefined, 'admin')).body.data.length, 1)
+  assert.equal((await api('GET', '/admin/members?q=nobody', undefined, 'admin')).body.data.length, 0)
+})
+
+test('QR upload and remove', async () => {
+  const qr = 'data:image/png;base64,iVBORw0KGgo='
+  assert.equal((await api('POST', '/admin/settings', { qr }, 'admin')).body.qr_url, qr)
+  assert.equal((await api('POST', '/admin/settings', { qr: 'data:text/html;base64,AAAA' }, 'admin')).status, 422)
+  assert.equal((await api('POST', '/admin/settings', { remove_qr: true }, 'admin')).body.qr_url, null)
+})
+
+test('unpaid members cannot see or join events', async () => {
+  await signUp('ann', 1)
+  const e = await newEvent()
+  assert.equal((await api('GET', '/events', undefined, 'ann')).status, 403)
+  assert.equal((await api('POST', `/events/${e.id}/join`, undefined, 'ann')).status, 422)
+})
+
+test('event creation: deadline is 5PM the day before, too-soon is rejected, members are notified', async () => {
+  await activate('ann', 1)
+  const e = await newEvent({ starts_at: future(5, 19) })
+  const dl = new Date(new Date(e.payment_deadline).getTime() + 8 * 3600e3)
+  assert.equal(dl.getUTCHours(), 17)
+  const soon = await api('POST', '/admin/events', { title: 'x', venue: 'y', starts_at: future(0, 23), capacity: 5, fee: 5 }, 'admin')
+  assert.equal(soon.status, 422)
+  const n = (await api('GET', '/notifications', undefined, 'ann')).body
+  assert.equal(n.unread, 1); assert.match(n.items[0].title, /New event/)
+  await api('POST', '/notifications/read', undefined, 'ann')
+  assert.equal((await api('GET', '/notifications', undefined, 'ann')).body.unread, 0)
+})
+
+test('join, waiting list, pay, approve, leave promotes next', async () => {
+  const [a, b, c] = [await activate('ann', 1), await activate('bob', 2), await activate('cat', 3)]
+  const e = await newEvent({ capacity: 2 })
+  const ja = await api('POST', `/events/${e.id}/join`, undefined, 'ann')
+  assert.equal(ja.body.my.status, 'reserved')
+  assert.equal((await api('POST', `/events/${e.id}/join`, undefined, 'ann')).status, 422)
+  assert.equal((await api('POST', `/events/${e.id}/join`, undefined, 'bob')).body.my.status, 'reserved')
+  const jc = await api('POST', `/events/${e.id}/join`, undefined, 'cat')
+  assert.equal(jc.body.my.status, 'waitlisted'); assert.equal(jc.body.my.waitlist_position, 1)
+  assert.equal((await api('POST', `/events/${e.id}/pay`, undefined, 'cat')).status, 422) // waitlisted can't pay
+
+  assert.equal((await api('POST', `/events/${e.id}/pay`, undefined, 'ann')).body.my.status, 'payment_submitted')
+  const regs = (await api('GET', `/admin/events/${e.id}/registrations`, undefined, 'admin')).body
+  assert.equal(regs[0].status, 'payment_submitted'); assert.equal(regs[0].member.name, a.name)
+  assert.equal((await api('POST', `/admin/registrations/${regs[0].id}/approve`, undefined, 'admin')).body.status, 'confirmed')
+
+  // Ann withdraws after paying: refund flagged, Cat gets the place and is told
+  const left = await api('POST', `/events/${e.id}/leave`, undefined, 'ann')
+  assert.equal(left.body.my.status, 'cancelled'); assert.equal(left.body.my.refund_needed, true)
+  assert.equal((await api('GET', '/events', undefined, 'cat')).body[0].my.status, 'reserved')
+  assert.ok((await api('GET', '/notifications', undefined, 'cat')).body.items.some(i => i.kind === 'spot_open'))
+  assert.equal((await api('POST', `/events/${e.id}/join`, undefined, 'ann')).status, 422) // refund pending
+  void b; void c
+})
+
+test('missed deadline: lapsed payer goes behind everyone waiting', async () => {
+  await activate('ann', 1); await activate('bob', 2); await activate('cat', 3)
+  const e = await newEvent({ capacity: 1 })
+  await api('POST', `/events/${e.id}/join`, undefined, 'ann')          // reserved
+  await api('POST', `/events/${e.id}/join`, undefined, 'bob')          // waiting #1
+  await lite.exec(`update event_registrations set pay_by = now() - interval '1 minute' where status='reserved'`)
+  const evs = (await api('GET', '/events', undefined, 'bob')).body
+  assert.equal(evs[0].my.status, 'reserved')                           // Bob promoted
+  const ann = (await api('GET', '/events', undefined, 'ann')).body[0].my
+  assert.equal(ann.status, 'waitlisted')
+  await api('POST', `/events/${e.id}/join`, undefined, 'cat')          // newcomer waits
+  const regs = (await api('GET', `/admin/events/${e.id}/registrations`, undefined, 'admin')).body
+  const wl = regs.filter(r => r.status === 'waitlisted').map(r => r.member.name)
+  assert.deepEqual(wl, ['MEMBER 3', 'MEMBER 1'])                       // Cat ahead of lapsed Ann
+  assert.ok((await api('GET', '/notifications', undefined, 'ann')).body.items.some(i => i.kind === 'moved_to_waitlist'))
+})
+
+test('reject payment gives another chance; admin remove; raising capacity fills list; cancel event', async () => {
+  await activate('ann', 1); await activate('bob', 2)
+  const e = await newEvent({ capacity: 1 })
+  await api('POST', `/events/${e.id}/join`, undefined, 'ann')
+  await api('POST', `/events/${e.id}/join`, undefined, 'bob')
+  await api('POST', `/events/${e.id}/pay`, undefined, 'ann')
+  const [r1] = (await api('GET', `/admin/events/${e.id}/registrations`, undefined, 'admin')).body
+  const rej = await api('POST', `/admin/registrations/${r1.id}/reject`, { note: 'wrong amount' }, 'admin')
+  assert.equal(rej.body.status, 'reserved'); assert.equal(rej.body.note, 'wrong amount')
+  const up = await api('PUT', `/admin/events/${e.id}`, { capacity: 2 }, 'admin')
+  assert.equal(up.body.holding, 2)
+  assert.equal((await api('PUT', `/admin/events/${e.id}`, { fee: 99 }, 'admin')).status, 422) // sign-ups exist
+  assert.equal((await api('PUT', `/admin/events/${e.id}`, { capacity: 1 }, 'admin')).status, 422)
+  const rm = await api('POST', `/admin/registrations/${r1.id}/remove`, undefined, 'admin')
+  assert.equal(rm.body.status, 'cancelled')
+  const can = await api('POST', `/admin/events/${e.id}/cancel`, undefined, 'admin')
+  assert.equal(can.body.status, 'cancelled')
+  assert.equal((await api('GET', '/events', undefined, 'bob')).body.length, 0)
+})
+
+test('free events confirm immediately; lapsed membership cannot join; expired shows as expired', async () => {
+  await activate('ann', 1)
+  const e = await newEvent({ fee: 0 })
+  assert.equal((await api('POST', `/events/${e.id}/join`, undefined, 'ann')).body.my.status, 'confirmed')
+  await lite.exec(`update users set membership_ends_at = current_date - 1 where email='ann@x.test'`)
+  assert.equal((await api('GET', '/me', undefined, 'ann')).body.user.status, 'expired')
+  assert.equal((await api('GET', '/events', undefined, 'ann')).status, 403)
+  assert.equal((await api('POST', '/payments', undefined, 'ann')).status, 201) // can renew
+})
+
+test('unknown routes', async () => {
+  assert.equal((await api('GET', '/nope')).status, 404)
+  assert.equal((await api('DELETE', '/events')).status, 405)
+})

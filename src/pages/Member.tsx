@@ -3,18 +3,18 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Shell } from './Auth'
 import PaymentPanel, { WhatsAppLinks, usePaymentSettings } from '../components/PaymentPanel'
-import { MEMBERSHIP, hasToken, logout, submitPayment, useMe, type Status } from '../lib/api'
+import { MEMBERSHIP, logout, submitPayment, useMe, type Status } from '../lib/api'
 import { fmtDate } from '../lib/format'
 
 const Loading = () => <Shell title="LOADING" sub="One moment...">{null}</Shell>
 
 export function Pay() {
   const nav = useNavigate()
-  const { user } = useMe()
+  const { user, signedIn } = useMe()
   const cfg = usePaymentSettings()
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  if (!hasToken() || user === null) return <Navigate to="/login" />
+  if (user === null) return <Navigate to={signedIn ? '/register' : '/login'} />
   if (!user || !cfg) return <Loading />
   if (user.role === 'admin') return <Navigate to="/admin" />
   if (user.status === 'awaiting_approval' || user.status === 'active') return <Navigate to="/status" />
@@ -45,8 +45,8 @@ const rank: Record<Status, number> = { pending_payment: 0, awaiting_approval: 1,
 
 export function StatusPage() {
   const nav = useNavigate()
-  const { user } = useMe()
-  if (!hasToken() || user === null) return <Navigate to="/login" />
+  const { user, signedIn } = useMe()
+  if (user === null) return <Navigate to={signedIn ? '/register' : '/login'} />
   if (!user) return <Loading />
   if (user.role === 'admin') return <Navigate to="/admin" />
   const r = rank[user.status]

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { hasToken, markNotificationsRead, notifications, type Notice } from '../lib/api'
+import { useAuth } from '@clerk/clerk-react'
+import { markNotificationsRead, notifications, type Notice } from '../lib/api'
 import { timeAgo } from '../lib/format'
 
 function Bell() {
@@ -51,7 +52,7 @@ function Bell() {
 }
 
 export default function Nav() {
-  const loggedIn = hasToken()
+  const loggedIn = !!useAuth().isSignedIn
   return (
     <header className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-court/60 backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:px-5">

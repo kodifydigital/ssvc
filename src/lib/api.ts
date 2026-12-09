@@ -1,5 +1,6 @@
-// Client for the Laravel API (see /api). In dev, Vite proxies /api to http://localhost:8000.
+// Client for the SSVC API (see /api and /server). Sign-in is handled by Clerk; every call sends the Clerk session token.
 import { useCallback, useEffect, useState } from 'react'
+import { useAuth } from '@clerk/clerk-react'
 
 export type Status = 'pending_payment' | 'awaiting_approval' | 'active' | 'expired' | 'rejected'
 
@@ -19,8 +20,8 @@ export const MEMBERSHIP = {
   perks: ['Open play sessions', 'Join club events and tournaments', 'Member card and app access'],
 }
 
-const TOKEN = 'token'
-export const hasToken = () => !!localStorage.getItem(TOKEN)
+type ClerkGlobal = { session?: { getToken(): Promise<string | null> } | null; signOut(): Promise<void> }
+const clerk = () => (window as unknown as { Clerk?: ClerkGlobal }).Clerk
 
 export class ApiError extends Error {
   status: number
@@ -30,35 +31,27 @@ export class ApiError extends Error {
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
-  const token = localStorage.getItem(TOKEN)
+  const token = await clerk()?.session?.getToken()
   if (token) headers.Authorization = `Bearer ${token}`
   let payload: BodyInit | undefined
-  if (body instanceof FormData) payload = body
-  else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body) }
+  if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body) }
 
   const res = await fetch(`/api${path}`, { method, headers, body: payload })
   const data = res.status === 204 ? null : await res.json().catch(() => null)
   if (!res.ok) {
-    if (res.status === 401) localStorage.removeItem(TOKEN)
     const first = data?.errors ? (Object.values(data.errors)[0] as string[])[0] : undefined
     throw new ApiError(first || data?.message || 'Something went wrong. Please try again.', res.status, data?.errors)
   }
   return data as T
 }
 
-async function authed(path: string, body: unknown): Promise<Member> {
-  const r = await call<{ user: Member; token: string }>('POST', path, body)
-  localStorage.setItem(TOKEN, r.token)
-  return r.user
-}
-
-export const register = (d: Record<string, unknown>) => authed('/register', d)
+/** Creates the club profile for the signed-in Clerk user (the 3-step registration form). */
+export const register = (d: Record<string, unknown>) => call<{ user: Member }>('POST', '/register', d).then(r => r.user)
 
 /** Playing positions offered by the club's registration form (same list as the API). */
 export const POSITIONS = ['Setter', 'Outside Hitter (Open)', 'Opposite Hitter', 'Middle Blocker', 'Libero', 'Belum mempunyai posisi / Beginner']
-export const login = (email: string, password: string) => authed('/login', { email, password })
-export const me = () => call<{ user: Member }>('GET', '/me').then(r => r.user)
-export const logout = async () => { try { await call('POST', '/logout') } catch { /* token may already be invalid */ } localStorage.removeItem(TOKEN) }
+export const me = () => call<{ user: Member | null }>('GET', '/me').then(r => r.user)
+export const logout = async () => { await clerk()?.signOut() }
 /** "I have paid and sent my receipt on WhatsApp": tells the admin to check. */
 export const submitPayment = () => call<{ user: Member }>('POST', '/payments').then(r => r.user)
 
@@ -68,19 +61,19 @@ export const adminMembers = (q: string, status: string) =>
 export const adminApprove = (id: number) => call('POST', `/admin/members/${id}/approve`)
 export const adminReject = (id: number, note?: string) => call('POST', `/admin/members/${id}/reject`, { note })
 
-/** Current logged-in user (undefined while loading, null if logged out). */
+/**
+ * Current member. user: undefined while loading, null when signed out OR signed in without a club profile yet
+ * (then signedIn tells you which, so the page can send them to log in or to finish registering).
+ */
 export function useMe() {
-  const [user, setUser] = useState<Member | null | undefined>(hasToken() ? undefined : null)
-  const refresh = useCallback(() => (hasToken() ? me().then(setUser).catch(() => setUser(null)) : Promise.resolve(setUser(null))), [])
-  useEffect(() => { void refresh() }, [refresh])
-  // The login token is shared by every tab. If another tab logs in or out as someone else, follow it,
-  // so this tab never keeps acting as the old account (e.g. an admin page quietly sending a member's token).
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => { if (e.key === TOKEN || e.key === null) void refresh() }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [refresh])
-  return { user, refresh }
+  const { isLoaded, isSignedIn } = useAuth()
+  const [user, setUser] = useState<Member | null | undefined>(undefined)
+  const refresh = useCallback(async () => {
+    if (!isSignedIn) return setUser(null)
+    try { setUser(await me()) } catch { setUser(null) }
+  }, [isSignedIn])
+  useEffect(() => { if (isLoaded) void refresh() }, [isLoaded, refresh])
+  return { user: isLoaded ? user : undefined, refresh, signedIn: !!isSignedIn, loaded: isLoaded }
 }
 
 export interface WhatsAppLink { label: string | null; url: string | null }
@@ -89,7 +82,15 @@ export interface PaymentSettings {
   price: number; whatsapp: WhatsAppLink[]; whatsapp_slots: WhatsAppLink[]
 }
 export const paymentSettings = () => call<PaymentSettings>('GET', '/payment-settings')
-export const saveSettings = (f: FormData) => call<PaymentSettings>('POST', '/admin/settings', f)
+const readDataUrl = (file: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error('Could not read the image.')); r.readAsDataURL(file) })
+/** Saves payment settings. The QR image is stored in the database as a data URL (Vercel has no writable disk). */
+export async function saveSettings(f: FormData) {
+  const body: Record<string, unknown> = {}
+  for (const [k, v] of f.entries()) {
+    if (k === 'qr') { if (v instanceof File && v.size) body.qr = await readDataUrl(v) } else body[k] = v
+  }
+  return call<PaymentSettings>('POST', '/admin/settings', body)
+}
 
 // ---- Events ---------------------------------------------------------------------------------------------
 export type RegStatus = 'reserved' | 'payment_submitted' | 'confirmed' | 'waitlisted' | 'cancelled'

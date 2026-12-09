@@ -1,0 +1,409 @@
+// All API routes in one place. api/[...path].js (Vercel) calls handle(); tests call it directly.
+import { query, tx, ensureSchema, HttpError } from './db.js'
+import { currentUser, requireUser, requireAdmin } from './auth.js'
+import * as ev from './events.js'
+import { addMonths, dayOf, deadlineFor, fmtWhen, parseClubTime, today } from './time.js'
+
+export const POSITIONS = ['Setter', 'Outside Hitter (Open)', 'Opposite Hitter', 'Middle Blocker', 'Libero', 'Belum mempunyai posisi / Beginner']
+export const DEFAULT_PRICE = 50
+const WA_RE = /^https?:\/\/(wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com|wa\.link)\//i
+
+// ---- small helpers -------------------------------------------------------------------------------------
+function fail(errors, status = 422) {
+  const first = Object.values(errors)[0]
+  throw new HttpError(status, first, Object.fromEntries(Object.entries(errors).map(([k, v]) => [k, [v]])))
+}
+const bool = v => v === true || v === 1 || v === '1' || v === 'true' ? true : v === false || v === 0 || v === '0' || v === 'false' ? false : null
+const str = v => (typeof v === 'string' ? v.trim() : '')
+const num = v => (v === '' || v === null || v === undefined ? NaN : Number(v))
+const iso = t => (t ? new Date(t).toISOString() : null)
+const first = async (sql, p) => (await query(sql, p))[0]
+
+export const effectiveStatus = u => (u.role !== 'admin' && u.status === 'active' && u.membership_ends_at && u.membership_ends_at < today() ? 'expired' : u.status)
+
+async function getSetting(key) { return (await first('select value from settings where key=$1', [key]))?.value ?? null }
+async function putSetting(key, value) {
+  await query('insert into settings (key,value) values ($1,$2) on conflict (key) do update set value=excluded.value', [key, value ?? null])
+}
+export async function membershipPrice() {
+  const v = await getSetting('membership_price')
+  return v !== null && v !== '' ? Number(v) : DEFAULT_PRICE
+}
+
+// ---- presenters ----------------------------------------------------------------------------------------
+async function presentUser(u) {
+  const p = await first('select * from payments where user_id=$1 order by id desc limit 1', [u.id])
+  return {
+    id: u.id, name: u.name, email: u.email, phone: u.phone, gender: u.gender, birthday: u.birthday, role: u.role,
+    plan: u.plan, status: effectiveStatus(u), ic_number: u.ic_number, has_played: u.has_played, positions: u.positions ?? [],
+    played_tournament: u.played_tournament, other_club_experience: u.other_club_experience, join_reason: u.join_reason,
+    ready_training: u.ready_training, ready_tournament: u.ready_tournament,
+    membership_starts_at: u.membership_starts_at, membership_ends_at: u.membership_ends_at,
+    payment: p ? { reference: null, proof_url: null, note: p.note, status: p.status } : null,
+  }
+}
+
+const COUNTS = `
+  (select count(*)::int from event_registrations r where r.event_id=e.id and r.status in ('reserved','payment_submitted','confirmed')) holding_count,
+  (select count(*)::int from event_registrations r where r.event_id=e.id and r.status='confirmed') confirmed_count,
+  (select count(*)::int from event_registrations r where r.event_id=e.id and r.status='waitlisted') waitlist_count,
+  (select count(*)::int from event_registrations r where r.event_id=e.id and r.status='payment_submitted') review_count,
+  (select count(*)::int from event_registrations r where r.event_id=e.id and r.refund_needed and r.refunded_at is null) refund_count`
+
+async function waitlistIds(eventId) {
+  return (await query(`select id from event_registrations where event_id=$1 and status='waitlisted' order by lapsed, waitlisted_at, id`, [eventId])).map(r => r.id)
+}
+
+async function presentEvent(e, mine = null) {
+  let my = null
+  if (mine) {
+    const pos = mine.status === 'waitlisted' ? (await waitlistIds(e.id)).indexOf(mine.id) + 1 : null
+    my = { status: mine.status, pay_by: iso(mine.pay_by), waitlist_position: pos, reference: mine.reference, note: mine.note, refund_needed: mine.refund_needed && !mine.refunded_at }
+  }
+  const holding = e.holding_count ?? 0
+  return {
+    id: e.id, title: e.title, description: e.description, venue: e.venue, starts_at: iso(e.starts_at), payment_deadline: iso(e.payment_deadline),
+    capacity: e.capacity, fee: Number(e.fee), status: e.status, holding, confirmed: e.confirmed_count ?? 0, waitlist: e.waitlist_count ?? 0,
+    spots_left: Math.max(0, e.capacity - holding), my,
+  }
+}
+const presentAdminEvent = async e => ({ ...(await presentEvent(e)), needs_review: e.review_count ?? 0, refunds_due: e.refund_count ?? 0 })
+const eventWithCounts = id => first(`select e.*, ${COUNTS} from events e where e.id=$1`, [id])
+
+function presentRegistration(r, waitIndex = -1) {
+  return {
+    id: r.id, status: r.status, amount: Number(r.amount),
+    member: { id: r.user_id, name: r.name, email: r.email, phone: r.phone },
+    reference: r.reference, proof_url: null, pay_by: iso(r.pay_by), note: r.note,
+    waitlist_position: r.status === 'waitlisted' && waitIndex >= 0 ? waitIndex + 1 : null,
+    lapsed: r.lapsed, refund_needed: r.refund_needed && !r.refunded_at, refunded: !!r.refunded_at,
+  }
+}
+const regById = id => first(`select r.*, u.name, u.email, u.phone from event_registrations r join users u on u.id=r.user_id where r.id=$1`, [id])
+
+// ---- handlers ------------------------------------------------------------------------------------------
+async function me(req) {
+  const { user } = await currentUser(req)
+  return { user: user ? await presentUser(user) : null }
+}
+
+async function register(req) {
+  const { identity: id, user: existing } = await currentUser(req)
+  if (existing) throw new HttpError(422, 'You are already registered.')
+  const b = req.body || {}
+  const ic = String(b.ic_number ?? '').replace(/\D/g, '')
+  const d = {
+    name: str(b.name).toUpperCase(), ic, has_played: bool(b.has_played), positions: Array.isArray(b.positions) ? b.positions : [],
+    played_tournament: bool(b.played_tournament), other_club_experience: str(b.other_club_experience), join_reason: str(b.join_reason),
+    ready_training: bool(b.ready_training), ready_tournament: bool(b.ready_tournament), phone: str(b.phone), gender: str(b.gender), birthday: str(b.birthday),
+  }
+  const e = {}
+  if (!d.name) e.name = 'Full name is required.'
+  else if (d.name.length > 120) e.name = 'Full name is too long.'
+  if (ic.length !== 12) e.ic_number = 'IC number must be 12 digits.'
+  if (d.has_played === null) e.has_played = 'Please answer if you have played volleyball.'
+  if (!d.positions.length) e.positions = 'Choose at least one position.'
+  else if (!d.positions.every(p => POSITIONS.includes(p))) e.positions = 'Invalid position.'
+  if (d.played_tournament === null) e.played_tournament = 'Please answer if you have played in a tournament.'
+  if (!d.other_club_experience) e.other_club_experience = 'Please tell us about your other club experience.'
+  if (!d.join_reason) e.join_reason = 'Please tell us why you want to join.'
+  if (d.ready_training === null) e.ready_training = 'Please answer about training.'
+  if (d.ready_tournament === null) e.ready_tournament = 'Please answer about tournaments.'
+  if (bool(b.agreed_rules) !== true) e.agreed_rules = 'You must agree to the club rules.'
+  if (!/^\+?[0-9 \-]{9,15}$/.test(d.phone)) e.phone = 'Enter a valid phone number.'
+  if (!['Male', 'Female'].includes(d.gender)) e.gender = 'Choose a gender.'
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.birthday) || d.birthday >= today()) e.birthday = 'Enter a valid birthday.'
+  if (Object.keys(e).length) fail(e)
+  if (await first('select 1 from users where ic_number=$1', [ic])) fail({ ic_number: 'This IC number is already registered.' })
+  if (await first('select 1 from users where email=$1', [id.email])) fail({ email: 'This email is already registered.' })
+
+  const [u] = await query(`insert into users (clerk_id,name,email,phone,gender,birthday,plan,ic_number,has_played,positions,played_tournament,
+      other_club_experience,join_reason,ready_training,ready_tournament,agreed_rules)
+    values ($1,$2,$3,$4,$5,$6,'yearly',$7,$8,$9,$10,$11,$12,$13,$14,true) returning *`,
+  [id.clerkId, d.name, id.email, d.phone, d.gender, d.birthday, ic, d.has_played, JSON.stringify(d.positions), d.played_tournament,
+    d.other_club_experience, d.join_reason, d.ready_training, d.ready_tournament])
+  return { status: 201, body: { user: await presentUser(u) } }
+}
+
+async function submitMembershipPayment(req) {
+  const u = await requireUser(req)
+  if (u.role === 'admin') throw new HttpError(403, 'Admins do not need to pay.')
+  if (!['pending_payment', 'rejected', 'expired'].includes(effectiveStatus(u))) throw new HttpError(422, 'A payment is already submitted or your membership is still active.')
+  const price = await membershipPrice()
+  await query(`insert into payments (user_id,plan,amount) values ($1,'yearly',$2)`, [u.id, price])
+  const [n] = await query(`update users set status='awaiting_approval' where id=$1 returning *`, [u.id])
+  return { status: 201, body: { user: await presentUser(n) } }
+}
+
+async function paymentSettings() {
+  const slots = []
+  for (const n of [1, 2]) slots.push({ label: await getSetting(`whatsapp_${n}_label`), url: await getSetting(`whatsapp_${n}_url`) })
+  return {
+    qr_url: await getSetting('payment_qr'), bank_name: await getSetting('payment_bank_name'), account_name: await getSetting('payment_account_name'),
+    note: await getSetting('payment_note'), price: await membershipPrice(), whatsapp_slots: slots, whatsapp: slots.filter(s => s.url),
+  }
+}
+
+async function saveSettings(req) {
+  await requireAdmin(req)
+  const b = req.body || {}, e = {}
+  const lim = { bank_name: 80, account_name: 120, note: 300, whatsapp_1_label: 60, whatsapp_2_label: 60 }
+  for (const [k, max] of Object.entries(lim)) if (k in b && b[k] != null && String(b[k]).length > max) e[k] = `${k.replace(/_/g, ' ')} is too long.`
+  for (const n of [1, 2]) {
+    const url = b[`whatsapp_${n}_url`]
+    if (url && !WA_RE.test(url)) e[`whatsapp_${n}_url`] = `WhatsApp link ${n} must be a wa.me, wa.link or chat.whatsapp.com link.`
+  }
+  if (b.price !== undefined && b.price !== '' && b.price !== null) {
+    const p = num(b.price)
+    if (!(p >= 0 && p <= 100000)) e.price = 'Price must be between 0 and 100000.'
+  }
+  if (b.qr) {
+    if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(b.qr)) e.qr = 'The QR must be a JPG, PNG or WEBP image.'
+    else if (b.qr.length > 2_800_000) e.qr = 'The QR image must be under 2 MB.'
+  }
+  if (Object.keys(e).length) fail(e)
+
+  for (const [field, key] of [['bank_name', 'payment_bank_name'], ['account_name', 'payment_account_name'], ['note', 'payment_note'],
+    ['whatsapp_1_label', 'whatsapp_1_label'], ['whatsapp_1_url', 'whatsapp_1_url'], ['whatsapp_2_label', 'whatsapp_2_label'], ['whatsapp_2_url', 'whatsapp_2_url']]) {
+    if (field in b) await putSetting(key, b[field] ? String(b[field]).trim() : null)
+  }
+  if (b.price !== undefined && b.price !== '' && b.price !== null) await putSetting('membership_price', String(num(b.price)))
+  if (b.qr) await putSetting('payment_qr', b.qr)
+  else if (bool(b.remove_qr)) await putSetting('payment_qr', null)
+  return paymentSettings()
+}
+
+// ---- admin: members -------------------------------------------------------------------------------------
+async function adminStats(req) {
+  await requireAdmin(req)
+  const t = today()
+  const [m] = await query(`select
+    count(*) filter (where status='awaiting_approval')::int needs_review,
+    count(*) filter (where status='active' and membership_ends_at >= $1)::int active,
+    count(*) filter (where status='active' and membership_ends_at < $1)::int expired,
+    count(*)::int total from users where role='member'`, [t])
+  const [rev] = await query(`select coalesce(sum(amount),0) v from payments where status='approved'`)
+  const [er] = await query(`select coalesce(sum(amount),0) v from event_registrations where status='confirmed'`)
+  return { ...m, revenue: Number(rev.v), event_revenue: Number(er.v) }
+}
+
+async function adminMembers(req) {
+  await requireAdmin(req)
+  const { status, q } = req.query || {}
+  const where = [`role='member'`, '$1::date is not null'], p = [today()]
+  if (status === 'active') where.push(`status='active' and membership_ends_at >= $1`)
+  else if (status === 'expired') where.push(`status='active' and membership_ends_at < $1`)
+  else if (['pending_payment', 'awaiting_approval', 'rejected'].includes(status)) { p.push(status); where.push(`status=$${p.length}`) }
+  if (q) { p.push(`%${String(q).toLowerCase()}%`); where.push(`(lower(name) like $${p.length} or lower(email) like $${p.length} or lower(coalesce(phone,'')) like $${p.length})`) }
+  const rows = await query(`select * from users where ${where.join(' and ')} order by id desc limit 200`, p)
+  return { data: await Promise.all(rows.map(presentUser)) }
+}
+
+async function memberById(id) {
+  const m = await first(`select * from users where id=$1 and role='member'`, [Number(id)])
+  if (!m) throw new HttpError(404, 'Member not found.')
+  return m
+}
+
+async function adminApprove(req, id) {
+  const admin = await requireAdmin(req)
+  const m = await memberById(id)
+  if (!['awaiting_approval', 'pending_payment', 'rejected', 'expired'].includes(effectiveStatus(m))) throw new HttpError(422, 'This member is already active.')
+  const out = await tx(async q => {
+    // Receipts arrive on WhatsApp, so the admin can approve straight from the member list.
+    let [open] = await q(`select * from payments where user_id=$1 and status='pending' order by id desc limit 1`, [m.id])
+    if (!open) [open] = await q(`insert into payments (user_id,plan,amount) values ($1,'yearly',$2) returning *`, [m.id, await membershipPrice()])
+    const start = dayOf(open.created_at) // the year runs from the day the member paid
+    const [u] = await q(`update users set status='active', membership_starts_at=$2, membership_ends_at=$3 where id=$1 returning *`, [m.id, start, addMonths(start, 12)])
+    await q(`update payments set status='approved', reviewed_by=$2, reviewed_at=now(), note=null where id=(select max(id) from payments where user_id=$1)`, [m.id, admin.id])
+    return u
+  })
+  return { user: await presentUser(out) }
+}
+
+async function adminReject(req, id) {
+  const admin = await requireAdmin(req)
+  const m = await memberById(id)
+  if (!['awaiting_approval', 'active'].includes(m.status)) throw new HttpError(422, 'Nothing to reject.')
+  const note = req.body?.note ? String(req.body.note).slice(0, 255) : null
+  const out = await tx(async q => {
+    const [u] = await q(`update users set status='rejected', membership_starts_at=null, membership_ends_at=null where id=$1 returning *`, [m.id])
+    await q(`update payments set status='rejected', reviewed_by=$2, reviewed_at=now(), note=$3 where id=(select max(id) from payments where user_id=$1)`, [m.id, admin.id, note])
+    return u
+  })
+  return { user: await presentUser(out) }
+}
+
+// ---- events (member) ------------------------------------------------------------------------------------
+async function memberEvents(req) {
+  const u = await requireUser(req)
+  if (u.role !== 'admin' && effectiveStatus(u) !== 'active') throw new HttpError(403, 'Pay your membership first to see club events.')
+  const upcoming = await query(`select id from events where status='published' and starts_at > now()`)
+  for (const e of upcoming) await ev.sync(e.id)
+  const rows = await query(`select e.*, ${COUNTS} from events e where e.status='published' and e.starts_at > now() order by e.starts_at`)
+  const mine = await query('select * from event_registrations where user_id=$1', [u.id])
+  const byEvent = new Map(mine.map(r => [r.event_id, r]))
+  return Promise.all(rows.map(e => presentEvent(e, byEvent.get(e.id))))
+}
+
+async function showMine(u, eventId) {
+  const e = await eventWithCounts(eventId)
+  const mine = await first('select * from event_registrations where event_id=$1 and user_id=$2', [eventId, u.id])
+  return presentEvent(e, mine)
+}
+const eventAction = fn => async (req, id) => {
+  const u = await requireUser(req)
+  await fn(Number(id), { ...u, status: effectiveStatus(u) })
+  return showMine(u, Number(id))
+}
+
+// ---- events (admin) -------------------------------------------------------------------------------------
+function eventInput(b, partial) {
+  const e = {}, d = {}
+  const has = k => !partial || k in b
+  if (has('title')) { d.title = str(b.title); if (!d.title) e.title = 'Title is required.'; else if (d.title.length > 150) e.title = 'Title is too long.' }
+  if (has('description')) { d.description = str(b.description) || null; if (d.description?.length > 2000) e.description = 'Description is too long.' }
+  if (has('venue')) { d.venue = str(b.venue); if (!d.venue) e.venue = 'Venue is required.'; else if (d.venue.length > 150) e.venue = 'Venue is too long.' }
+  if (has('starts_at')) { d.starts_at = parseClubTime(b.starts_at); if (!d.starts_at) e.starts_at = 'Enter a valid date and time.' }
+  if (has('capacity')) { d.capacity = num(b.capacity); if (!Number.isInteger(d.capacity) || d.capacity < 1 || d.capacity > 1000) e.capacity = 'Capacity must be between 1 and 1000.' }
+  if (has('fee')) { d.fee = num(b.fee); if (!(d.fee >= 0 && d.fee <= 10000)) e.fee = 'Fee must be between 0 and 10000.' }
+  if (Object.keys(e).length) fail(e)
+  return d
+}
+
+async function adminEvents(req) {
+  await requireAdmin(req)
+  await ev.syncAll()
+  const rows = await query(`select e.*, ${COUNTS} from events e order by e.starts_at desc`)
+  return Promise.all(rows.map(presentAdminEvent))
+}
+
+async function adminCreateEvent(req) {
+  const admin = await requireAdmin(req)
+  const d = eventInput(req.body || {}, false)
+  const deadline = deadlineFor(d.starts_at)
+  if (deadline.getTime() <= Date.now()) fail({ starts_at: 'The event must start later than tomorrow 5PM, so members still have time to pay before the deadline (5PM the day before).' })
+  const [e] = await query(`insert into events (title,description,venue,starts_at,payment_deadline,capacity,fee,status,created_by)
+    values ($1,$2,$3,$4,$5,$6,$7,'published',$8) returning *`, [d.title, d.description, d.venue, d.starts_at, deadline, d.capacity, d.fee, admin.id])
+  const fee = d.fee > 0 ? `RM${d.fee.toFixed(2)}` : 'free'
+  await query(`insert into notifications (user_id,kind,title,body,event_id)
+    select id,'new_event',$1::text,$2::text,$3::int from users where role='member'`, [
+    `New event: ${e.title}`,
+    `${e.title} at ${e.venue} on ${fmtWhen(e.starts_at)}. Fee: ${fee}. Only ${e.capacity} places. Open the SSVC app to say if you are joining. If you join, payment is due by ${fmtWhen(deadline)}, or your place goes to the waiting list.`,
+    e.id])
+  return { status: 201, body: await presentAdminEvent(await eventWithCounts(e.id)) }
+}
+
+async function adminUpdateEvent(req, id) {
+  await requireAdmin(req)
+  const e = await first('select * from events where id=$1', [Number(id)])
+  if (!e) throw new HttpError(404, 'Event not found.')
+  if (!ev.isOpen(e)) throw new HttpError(422, 'This event can no longer be edited.')
+  const d = eventInput(req.body || {}, true)
+  const hasSignups = !!(await first(`select 1 from event_registrations where event_id=$1 and status<>'cancelled'`, [e.id]))
+  if (d.starts_at && d.starts_at.getTime() !== new Date(e.starts_at).getTime()) {
+    if (hasSignups) throw new HttpError(422, 'The date cannot be changed after members have signed up. Cancel the event and create a new one.')
+    d.payment_deadline = deadlineFor(d.starts_at)
+    if (d.payment_deadline.getTime() <= Date.now()) throw new HttpError(422, 'The event must start later than tomorrow 5PM.')
+  }
+  if (d.fee !== undefined && d.fee !== Number(e.fee) && hasSignups) throw new HttpError(422, 'The fee cannot be changed after members have signed up.')
+  if (d.capacity !== undefined) {
+    const h = (await first(`select count(*)::int n from event_registrations where event_id=$1 and status in ('reserved','payment_submitted','confirmed')`, [e.id])).n
+    if (d.capacity < h) throw new HttpError(422, `${h} places are already taken. Remove a participant first to go lower.`)
+  }
+  const keys = Object.keys(d)
+  if (keys.length) await query(`update events set ${keys.map((k, i) => `${k}=$${i + 2}`).join(',')} where id=$1`, [e.id, ...keys.map(k => d[k])])
+  await ev.refill(e.id) // a higher capacity opens places for the waiting list
+  return presentAdminEvent(await eventWithCounts(e.id))
+}
+
+async function adminCancelEvent(req, id) {
+  await requireAdmin(req)
+  await ev.cancelEvent(Number(id))
+  return presentAdminEvent(await eventWithCounts(Number(id)))
+}
+
+async function adminRegistrations(req, id) {
+  await requireAdmin(req)
+  await ev.sync(Number(id))
+  const waiting = await waitlistIds(Number(id))
+  const rank = { payment_submitted: 0, reserved: 1, confirmed: 2, waitlisted: 3, cancelled: 4 }
+  const rows = await query(`select r.*, u.name, u.email, u.phone from event_registrations r join users u on u.id=r.user_id where r.event_id=$1`, [Number(id)])
+  rows.sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || (a.status === 'waitlisted' ? waiting.indexOf(a.id) - waiting.indexOf(b.id) : 0) || a.id - b.id)
+  return rows.map(r => presentRegistration(r, waiting.indexOf(r.id)))
+}
+
+const regAction = fn => async (req, id) => {
+  const admin = await requireAdmin(req)
+  await fn(Number(id), admin, req.body)
+  return presentRegistration(await regById(Number(id)))
+}
+
+// ---- notifications --------------------------------------------------------------------------------------
+async function notifications(req) {
+  const u = await requireUser(req)
+  const items = await query('select * from notifications where user_id=$1 order by id desc limit 30', [u.id])
+  const [{ n }] = await query('select count(*)::int n from notifications where user_id=$1 and read_at is null', [u.id])
+  return {
+    unread: n,
+    items: items.map(i => ({ id: String(i.id), kind: i.kind, title: i.title, body: i.body, event_id: i.event_id, read: !!i.read_at, created_at: iso(i.created_at) })),
+  }
+}
+async function readAll(req) {
+  const u = await requireUser(req)
+  await query('update notifications set read_at=now() where user_id=$1 and read_at is null', [u.id])
+  return { ok: true }
+}
+
+// ---- router ---------------------------------------------------------------------------------------------
+const routes = [
+  ['GET', /^\/payment-settings$/, paymentSettings],
+  ['GET', /^\/me$/, me],
+  ['POST', /^\/register$/, register],
+  ['POST', /^\/payments$/, submitMembershipPayment],
+  ['GET', /^\/notifications$/, notifications],
+  ['POST', /^\/notifications\/read$/, readAll],
+  ['GET', /^\/events$/, memberEvents],
+  ['POST', /^\/events\/(\d+)\/join$/, eventAction(ev.join)],
+  ['POST', /^\/events\/(\d+)\/leave$/, eventAction(ev.leave)],
+  ['POST', /^\/events\/(\d+)\/pay$/, eventAction(ev.submitPayment)],
+  ['POST', /^\/admin\/settings$/, saveSettings],
+  ['GET', /^\/admin\/stats$/, adminStats],
+  ['GET', /^\/admin\/members$/, adminMembers],
+  ['POST', /^\/admin\/members\/(\d+)\/approve$/, adminApprove],
+  ['POST', /^\/admin\/members\/(\d+)\/reject$/, adminReject],
+  ['GET', /^\/admin\/events$/, adminEvents],
+  ['POST', /^\/admin\/events$/, adminCreateEvent],
+  ['PUT', /^\/admin\/events\/(\d+)$/, adminUpdateEvent],
+  ['POST', /^\/admin\/events\/(\d+)\/cancel$/, adminCancelEvent],
+  ['GET', /^\/admin\/events\/(\d+)\/registrations$/, adminRegistrations],
+  ['POST', /^\/admin\/registrations\/(\d+)\/approve$/, regAction((id, admin) => ev.approve(id, admin))],
+  ['POST', /^\/admin\/registrations\/(\d+)\/reject$/, regAction((id, admin, b) => ev.reject(id, admin, b?.note ? String(b.note).slice(0, 255) : null))],
+  ['POST', /^\/admin\/registrations\/(\d+)\/remove$/, regAction(id => ev.remove(id))],
+  ['POST', /^\/admin\/registrations\/(\d+)\/refunded$/, regAction(async id => {
+    const r = await first('select * from event_registrations where id=$1', [id])
+    if (!r || !r.refund_needed || r.refunded_at) throw new HttpError(422, 'No refund is due for this registration.')
+    await query('update event_registrations set refunded_at=now() where id=$1', [id])
+  })],
+]
+
+/** req = { method, path ('/me'), headers, query, body }. Returns { status, body }. */
+export async function handle(req) {
+  try {
+    await ensureSchema()
+    let pathMatched = false
+    for (const [method, re, fn] of routes) {
+      const m = re.exec(req.path)
+      if (!m) continue
+      pathMatched = true
+      if (method !== req.method) continue
+      const out = await fn(req, ...m.slice(1))
+      return out && out.status && out.body ? out : { status: 200, body: out ?? {} }
+    }
+    return pathMatched ? { status: 405, body: { message: 'Method not allowed.' } } : { status: 404, body: { message: 'Not found.' } }
+  } catch (e) {
+    if (e instanceof HttpError) return { status: e.status, body: { message: e.message, ...(e.errors && { errors: e.errors }) } }
+    console.error(e)
+    return { status: 500, body: { message: 'Server error. Please try again.' } }
+  }
+}
