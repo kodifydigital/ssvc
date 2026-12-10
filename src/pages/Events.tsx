@@ -104,7 +104,7 @@ export default function Events() {
   useEffect(() => { if (!active) return; load(); const t = setInterval(load, 60_000); return () => clearInterval(t) }, [load, active])
 
   if (user === null) return <Navigate to={signedIn ? '/register' : '/login'} />
-  if (user?.role === 'admin') return <Navigate to="/admin" />
+  if (user?.role === 'admin') return <Navigate to="/register" />
 
   return (
     <div className="relative min-h-screen overflow-hidden px-5 pb-20 pt-28">

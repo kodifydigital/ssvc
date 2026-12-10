@@ -5,6 +5,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import AdminEvents from './AdminEvents'
 import AdminAdmins from './AdminAdmins'
+import LoginSwitch from '../components/LoginSwitch'
 import Select from '../components/Select'
 import { LoadingBlock, PageLoading, Skeleton, Spinner } from '../components/Loading'
 import {
@@ -23,7 +24,7 @@ const COLOR: Record<Status, string> = {
 export function AdminLogin() {
   const { user, signedIn, loaded } = useMe()
   if (!loaded || (signedIn && user === undefined)) return <PageLoading />
-  if (user?.role === 'admin') return <Navigate to="/admin" />
+  if (user?.admin) return <Navigate to="/admin" />
   return (
     <div className="grid min-h-screen place-items-center px-5 py-10">
       <div className="admin-login w-full max-w-sm space-y-4 text-center">
@@ -31,10 +32,11 @@ export function AdminLogin() {
         <h1 className="font-display text-5xl">ADMIN <span className="text-gold">CONSOLE</span></h1>
         {signedIn ? (
           <div className="space-y-4 rounded-2xl bg-spike/15 p-6 ring-1 ring-spike/40">
-            <p>This account is not an admin. Sign out and use your admin email. Admin accounts are added by the super admin.</p>
-            <button onClick={() => void logout()} className="btn-fire w-full rounded-full py-3 font-bold">Sign out</button>
+            <p>This account is not an admin. Admin access is given by the super admin.</p>
+            <Link to={user?.role === 'member' ? '/status' : '/register'} className="block w-full rounded-full border border-white/25 py-3 font-bold hover:bg-white/10">Go to the member area</Link>
+            <button onClick={() => void logout()} className="btn-fire w-full rounded-full py-3 font-bold">Sign out and use another account</button>
           </div>
-        ) : <SignIn routing="hash" forceRedirectUrl="/admin" appearance={clerkAppearance} />}
+        ) : <div className="text-left"><LoginSwitch mode="admin" /><SignIn routing="hash" forceRedirectUrl="/admin" appearance={clerkAppearance} /></div>}
       </div>
     </div>
   )
@@ -55,7 +57,7 @@ export function AdminDashboard() {
   const [price, setPrice] = useState<number | null>(null)
   const [open, setOpen] = useState<number | null>(null)
   const [menu, setMenu] = useState(false)
-  const isAdmin = user?.role === 'admin'
+  const isAdmin = !!user?.admin
 
   const loadSummary = useCallback(async () => {
     try {
@@ -123,6 +125,7 @@ export function AdminDashboard() {
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-spike to-gold font-display text-2xl text-white">{user.name.trim().charAt(0).toUpperCase()}</span>
           <div className="min-w-0"><div className="truncate text-sm font-bold">{user.name}</div><div className="truncate text-xs text-white/55">{user.email}</div><div className="mt-0.5 text-[11px] font-bold uppercase tracking-widest text-gold">{user.super ? 'Super admin' : 'Admin'}</div></div>
         </div>
+        <Link to={user.role === 'member' ? '/status' : '/register'} className="block w-full rounded-full bg-white/10 py-2.5 text-center text-sm font-bold transition hover:bg-white/20">{user.role === 'member' ? 'Switch to member view' : 'Join the club as a member'}</Link>
         <button onClick={async () => { await logout(); nav('/admin/login') }} className="flex w-full items-center justify-center gap-2 rounded-full border border-white/25 py-2.5 text-sm font-bold transition hover:bg-white/10">
           <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>Log out
         </button>

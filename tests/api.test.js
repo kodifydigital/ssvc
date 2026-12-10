@@ -353,3 +353,41 @@ test('super admin manages admins: only they can add/remove, new admins gain and 
   assert.equal((await api('GET', '/admin/members', undefined, 'dan')).status, 403) // access gone at once
   delete IDS.dan
 })
+
+test('one email can be both member and admin', async () => {
+  // A member becomes an admin: still a member, now also an admin.
+  const ann = await signUp('ann', 1)
+  assert.equal((await api('GET', '/me', undefined, 'ann')).body.user.admin, false)
+  assert.equal((await api('GET', '/admin/members', undefined, 'ann')).status, 403)
+  await api('POST', '/admin/admins', { email: 'ann@x.test' }, 'admin')
+  const me = (await api('GET', '/me', undefined, 'ann')).body.user
+  assert.deepEqual([me.id, me.role, me.admin, me.super], [ann.id, 'member', true, false])
+  assert.equal((await api('GET', '/admin/members', undefined, 'ann')).status, 200)
+  // Admin access removed: the member account stays.
+  await api('POST', '/admin/admins/remove', { email: 'ann@x.test' }, 'admin')
+  assert.equal((await api('GET', '/admin/members', undefined, 'ann')).status, 403)
+  assert.equal((await api('GET', '/me', undefined, 'ann')).body.user.role, 'member')
+
+  // An admin (no member profile) joins as a member with the same account.
+  const before = (await api('GET', '/me', undefined, 'admin')).body.user
+  assert.deepEqual([before.role, before.admin, before.super], ['admin', true, true])
+  assert.equal((await api('GET', '/events', undefined, 'admin')).status, 403) // no member profile yet
+  const joined = await api('POST', '/register', profile(9), 'admin')
+  assert.equal(joined.status, 201, JSON.stringify(joined.body))
+  const after = (await api('GET', '/me', undefined, 'admin')).body.user
+  assert.deepEqual([after.id, after.role, after.admin, after.super, after.status], [before.id, 'member', true, true, 'pending_payment'])
+  assert.equal((await api('GET', '/admin/members', undefined, 'admin')).status, 200) // still an admin
+  assert.equal((await api('POST', '/register', profile(9), 'admin')).status, 422) // cannot register twice
+  assert.equal((await api('POST', '/payments', undefined, 'admin')).status, 201) // can pay like a member
+})
+
+test('password rules: complexity, common/leaked-style passwords, and not built from your email/name', async () => {
+  const { passwordCheck } = await import('../server/validate.js')
+  const who = { email: 'ali.hassan@example.com', name: 'Ali Hassan' }
+  for (const good of ['Tr!cky-Plum9', 'Zebra#Lamp42x', 'n0t-A-Gu3ss!']) assert.equal(passwordCheck(good, who).ok, true, good)
+  const bad = ['Short1!', 'alllowercase1!', 'ALLUPPERCASE1!', 'NoNumbers!!', 'NoSymbols123', 'Pass word1!', // missing rules / spaces
+    'Password1!', 'P@ssw0rd', 'Qwerty123!', '123456Aa!', 'Welcome123!', 'Admin1234!', 'Volleyball1!', // common
+    'AliHassan#99', 'ali.hassan1A!', 'H@ssan2024x', // contains email / name
+    'Aaaa1111!!x', 'Abcde12345!Q'] // repeats / sequences
+  for (const b of bad) assert.equal(passwordCheck(b, who).ok, false, b)
+})

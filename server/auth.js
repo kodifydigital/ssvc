@@ -46,13 +46,12 @@ export async function currentUser(req) {
     ;[u] = await query(`insert into users (clerk_id,name,email,role,status) values ($1,$2,$3,'admin','active')
       on conflict (email) do update set clerk_id=excluded.clerk_id, role='admin' returning *`, [id.clerkId, id.name.toUpperCase(), id.email])
   }
-  if (u && isAdmin && u.role !== 'admin') [u] = await query(`update users set role='admin' where id=$1 returning *`, [u.id])
   if (u && !isAdmin && u.role === 'admin') {
-    // Admin access was removed. A pure admin row (no club profile) is deleted; a member who was also an admin goes back to being a member.
-    if (u.ic_number) [u] = await query(`update users set role='member' where id=$1 returning *`, [u.id])
-    else { await query('delete from users where id=$1', [u.id]); u = null }
+    // Admin access was removed from someone who never joined as a member: their placeholder row goes away.
+    await query('delete from users where id=$1', [u.id]); u = null
   }
-  return { user: u || null, identity: id, isSuper }
+  // One email can be both: role 'member' = has a club profile (and may also be an admin); role 'admin' = admin only, no profile yet.
+  return { user: u || null, identity: id, isSuper, isAdmin }
 }
 
 export async function requireUser(req) {
@@ -65,8 +64,14 @@ export async function requireSuperAdmin(req) {
   if (!isSuperEmail(user.email)) throw new HttpError(403, 'Only the super admin can do this.')
   return user
 }
-export async function requireAdmin(req) {
+/** A signed-in person with a club member profile (an admin without one has to join first). */
+export async function requireMember(req) {
   const user = await requireUser(req)
-  if (user.role !== 'admin') throw new HttpError(403, 'Admins only.')
+  if (user.role !== 'member') throw new HttpError(403, 'Finish your club registration first.')
+  return user
+}
+export async function requireAdmin(req) {
+  const { user, isAdmin } = await currentUser(req)
+  if (!user || !isAdmin) throw new HttpError(403, 'Admins only.')
   return user
 }

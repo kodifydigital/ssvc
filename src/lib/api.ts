@@ -5,7 +5,7 @@ import { useAuth } from '@clerk/react'
 export type Status = 'pending_payment' | 'awaiting_approval' | 'active' | 'expired' | 'rejected'
 
 export interface Member {
-  id: number; super?: boolean; member_no: string | null; name: string; email: string; phone: string; gender: string; birthday: string
+  id: number; admin?: boolean; super?: boolean; member_no: string | null; name: string; email: string; phone: string; gender: string; birthday: string
   role: 'member' | 'admin'; plan: 'yearly' | null; status: Status
   membership_starts_at: string | null; membership_ends_at: string | null
   ic_number: string | null; has_played: boolean | null; positions: string[]; played_tournament: boolean | null

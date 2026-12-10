@@ -13,7 +13,7 @@ export default function Profile() {
   const { user, signedIn } = useMe()
   if (user === null) return <Navigate to={signedIn ? '/register' : '/login'} />
   if (!user) return <PageLoading text="Loading your profile..." />
-  if (user.role === 'admin') return <Navigate to="/admin" />
+  if (user.role === 'admin') return <Navigate to="/register" />
 
   const sections: [string, [string, string][]][] = [
     ['Membership', [

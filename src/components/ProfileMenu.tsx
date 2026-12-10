@@ -37,15 +37,16 @@ export default function ProfileMenu() {
               {user?.member_no && <div className="mt-2 inline-block rounded-full bg-gold/15 px-3 py-1 font-mono text-xs font-bold tracking-widest text-gold ring-1 ring-gold/40">{user.member_no}</div>}
             </div>
             <div className="border-t border-white/10 pt-1.5">
-              {user?.role === 'admin' ? (
-                <Link to="/admin" role="menuitem" onClick={() => setOpen(false)} className={item}>Admin console</Link>
-              ) : user && (
+              {user?.role === 'member' ? (
                 <>
                   <Link to="/profile" role="menuitem" onClick={() => setOpen(false)} className={item}>My profile</Link>
                   <Link to="/status" role="menuitem" onClick={() => setOpen(false)} className={item}>Membership status</Link>
                 </>
+              ) : user && (
+                <Link to="/register" role="menuitem" onClick={() => setOpen(false)} className={item}>Join the club as a member</Link>
               )}
-              {user?.role !== 'admin' && <InstallButton variant="menu" />}
+              {user?.admin && <Link to="/admin" role="menuitem" onClick={() => setOpen(false)} className={`${item} text-gold`}>Switch to admin console</Link>}
+              {user?.role === 'member' && <InstallButton variant="menu" />}
               <button role="menuitem" onClick={async () => { setOpen(false); await logout(); nav('/') }} className={`${item} text-spike hover:bg-spike/15`}>Log out</button>
             </div>
           </motion.div>

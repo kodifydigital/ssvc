@@ -17,7 +17,7 @@ export function Pay() {
   const [busy, setBusy] = useState(false)
   if (user === null) return <Navigate to={signedIn ? '/register' : '/login'} />
   if (!user || !cfg) return <Loading />
-  if (user.role === 'admin') return <Navigate to="/admin" />
+  if (user.role === 'admin') return <Navigate to="/register" /> // admin without a member profile: join first
   if (user.status === 'awaiting_approval' || user.status === 'active') return <Navigate to="/status" />
   const renewing = user.status === 'expired'
 
@@ -49,7 +49,7 @@ export function StatusPage() {
   const { user, signedIn } = useMe()
   if (user === null) return <Navigate to={signedIn ? '/register' : '/login'} />
   if (!user) return <Loading />
-  if (user.role === 'admin') return <Navigate to="/admin" />
+  if (user.role === 'admin') return <Navigate to="/register" />
   const r = rank[user.status]
   const msg: Record<Status, string> = {
     pending_payment: 'Your account is ready. Pay your membership whenever you like to unlock events and other member features.',

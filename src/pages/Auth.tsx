@@ -1,12 +1,14 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { SignIn, SignUp } from '@clerk/react'
+import { SignIn } from '@clerk/react'
 import { clerkAppearance } from '../lib/clerk'
 import { motion } from 'framer-motion'
 import { ApiError, MEMBERSHIP, POSITIONS, register, useMe } from '../lib/api'
 import { usePaymentSettings } from '../components/PaymentPanel'
 import { fmtMoney } from '../lib/format'
 import { PageLoading } from '../components/Loading'
+import LoginSwitch from '../components/LoginSwitch'
+import PasswordSignUp from '../components/PasswordSignUp'
 import { birthdayProblem, formatIc, icBirthday, icGender, icProblem, nameProblem, phoneProblem, textProblem } from '../../server/validate.js'
 
 /** Small red message under a field. Renders nothing when there is no message. */
@@ -235,11 +237,11 @@ function ProfileForm() {
 export function Register() {
   const { user, signedIn, loaded } = useMe()
   if (!loaded || (signedIn && user === undefined)) return <PageLoading />
-  if (user) return <Navigate to="/status" />
+  if (user?.role === 'member') return <Navigate to="/status" />
   if (signedIn) return <ProfileForm />
   return (
     <Shell title="JOIN THE TEAM" sub="Step 1: create your SSVC account. Step 2: tell us about you.">
-      <SignUp routing="hash" signInUrl="/login" forceRedirectUrl="/register" appearance={clerkAppearance} />
+      <PasswordSignUp />
     </Shell>
   )
 }
@@ -247,9 +249,10 @@ export function Register() {
 export function Login() {
   const { user, signedIn, loaded } = useMe()
   if (!loaded || (signedIn && user === undefined)) return <PageLoading />
-  if (signedIn) return <Navigate to={user ? '/status' : '/register'} />
+  if (signedIn) return <Navigate to={user?.role === 'member' ? '/status' : '/register'} />
   return (
     <Shell title="WELCOME BACK" sub="Log in to see your membership.">
+      <LoginSwitch mode="member" />
       <SignIn routing="hash" signUpUrl="/register" forceRedirectUrl="/status" appearance={clerkAppearance} />
     </Shell>
   )

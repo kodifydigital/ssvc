@@ -1,6 +1,6 @@
 // All API routes in one place. api/[...path].js (Vercel) calls handle(); tests call it directly.
 import { query, tx, ensureSchema, HttpError } from './db.js'
-import { currentUser, requireUser, requireAdmin, requireSuperAdmin, isSuperEmail, adminEmails } from './auth.js'
+import { currentUser, requireUser, requireMember, requireAdmin, requireSuperAdmin, isSuperEmail, adminEmails } from './auth.js'
 import * as ev from './events.js'
 import { publicKey, pushToMembers, queuePush, withOutbox } from './push.js'
 import { icProblem, nameProblem, normalizePhone, phoneProblem, textProblem, birthdayProblem } from './validate.js'
@@ -36,7 +36,7 @@ export async function membershipPrice() {
 async function presentUser(u) {
   const p = await first('select * from payments where user_id=$1 order by id desc limit 1', [u.id])
   return {
-    id: u.id, super: u.role === 'admin' && isSuperEmail(u.email), member_no: u.member_no ? 'SSVC' + String(u.member_no).padStart(4, '0') : null, name: u.name, email: u.email, phone: u.phone, gender: u.gender, birthday: u.birthday, role: u.role,
+    id: u.id, member_no: u.member_no ? 'SSVC' + String(u.member_no).padStart(4, '0') : null, name: u.name, email: u.email, phone: u.phone, gender: u.gender, birthday: u.birthday, role: u.role,
     plan: u.plan, status: effectiveStatus(u), ic_number: u.ic_number, has_played: u.has_played, positions: u.positions ?? [],
     played_tournament: u.played_tournament, other_club_experience: u.other_club_experience, join_reason: u.join_reason,
     ready_training: u.ready_training, ready_tournament: u.ready_tournament,
@@ -85,13 +85,13 @@ const regById = id => first(`select r.*, u.name, u.email, u.phone from event_reg
 
 // ---- handlers ------------------------------------------------------------------------------------------
 async function me(req) {
-  const { user } = await currentUser(req)
-  return { user: user ? await presentUser(user) : null }
+  const { user, isAdmin, isSuper } = await currentUser(req)
+  return { user: user ? { ...(await presentUser(user)), admin: isAdmin, super: isSuper } : null }
 }
 
 async function register(req) {
   const { identity: id, user: existing } = await currentUser(req)
-  if (existing) throw new HttpError(422, 'You are already registered.')
+  if (existing?.role === 'member') throw new HttpError(422, 'You are already registered.')
   const b = req.body || {}
   const ic = String(b.ic_number ?? '').replace(/\D/g, '')
   const d = {
@@ -121,8 +121,17 @@ async function register(req) {
   if (birthdayProblem(d.birthday)) e.birthday = birthdayProblem(d.birthday)
   if (Object.keys(e).length) fail(e)
   if (await first('select 1 from users where ic_number=$1', [ic])) fail({ ic_number: 'This IC number is already registered.' })
-  if (await first('select 1 from users where email=$1', [id.email])) fail({ email: 'This email is already registered.' })
+  if (!existing && await first('select 1 from users where email=$1', [id.email])) fail({ email: 'This email is already registered.' })
 
+  const vals = [d.name.replace(/\s+/g, ' '), normalizePhone(d.phone), d.gender, d.birthday, ic, d.has_played, JSON.stringify(d.positions), d.played_tournament,
+    d.other_club_experience, d.join_reason, d.ready_training, d.ready_tournament]
+  if (existing) {
+    // An admin joining the club as a member: the same account gets a member profile.
+    const [m] = await query(`update users set name=$2,phone=$3,gender=$4,birthday=$5,plan='yearly',ic_number=$6,has_played=$7,positions=$8,played_tournament=$9,
+        other_club_experience=$10,join_reason=$11,ready_training=$12,ready_tournament=$13,agreed_rules=true,role='member',status='pending_payment',
+        membership_starts_at=null,membership_ends_at=null where id=$1 returning *`, [existing.id, ...vals])
+    return { status: 201, body: { user: { ...(await presentUser(m)), admin: true, super: isSuperEmail(m.email) } } }
+  }
   const [u] = await query(`insert into users (clerk_id,name,email,phone,gender,birthday,plan,ic_number,has_played,positions,played_tournament,
       other_club_experience,join_reason,ready_training,ready_tournament,agreed_rules)
     values ($1,$2,$3,$4,$5,$6,'yearly',$7,$8,$9,$10,$11,$12,$13,$14,true) returning *`,
@@ -132,8 +141,7 @@ async function register(req) {
 }
 
 async function submitMembershipPayment(req) {
-  const u = await requireUser(req)
-  if (u.role === 'admin') throw new HttpError(403, 'Admins do not need to pay.')
+  const u = await requireMember(req)
   if (!['pending_payment', 'rejected', 'expired'].includes(effectiveStatus(u))) throw new HttpError(422, 'A payment is already submitted or your membership is still active.')
   const price = await membershipPrice()
   await query(`insert into payments (user_id,plan,amount) values ($1,'yearly',$2)`, [u.id, price])
@@ -249,8 +257,8 @@ async function adminReject(req, id) {
 
 // ---- events (member) ------------------------------------------------------------------------------------
 async function memberEvents(req) {
-  const u = await requireUser(req)
-  if (u.role !== 'admin' && effectiveStatus(u) !== 'active') throw new HttpError(403, 'Pay your membership first to see club events.')
+  const u = await requireMember(req)
+  if (effectiveStatus(u) !== 'active') throw new HttpError(403, 'Pay your membership first to see club events.')
   const upcoming = await query(`select id from events where status='published' and starts_at > now()`)
   for (const e of upcoming) await ev.sync(e.id)
   const rows = await query(`select e.*, ${COUNTS} from events e where e.status='published' and e.starts_at > now() order by e.starts_at`)
@@ -265,7 +273,7 @@ async function showMine(u, eventId) {
   return presentEvent(e, mine)
 }
 const eventAction = fn => async (req, id) => {
-  const u = await requireUser(req)
+  const u = await requireMember(req)
   await fn(Number(id), { ...u, status: effectiveStatus(u) })
   return showMine(u, Number(id))
 }
@@ -382,7 +390,6 @@ async function addAdmin(req) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) fail({ email: 'Enter a valid email address.' })
   if (isSuperEmail(email)) fail({ email: 'This person is already a super admin.' })
   await query('insert into admins (email, added_by) values ($1,$2) on conflict (email) do nothing', [email, me.id])
-  await query(`update users set role='admin' where email=$1`, [email]) // already signed up: promote right away
   return { status: 201, body: { data: await adminTeam() } }
 }
 async function removeAdmin(req) {
@@ -391,7 +398,7 @@ async function removeAdmin(req) {
   if (isSuperEmail(email)) fail({ email: 'A super admin cannot be removed here.' })
   await query('delete from admins where email=$1', [email])
   const u = await first('select * from users where email=$1', [email])
-  if (u?.role === 'admin') { if (u.ic_number) await query(`update users set role='member' where id=$1`, [u.id]); else await query('delete from users where id=$1', [u.id]) }
+  if (u?.role === 'admin') await query('delete from users where id=$1', [u.id]) // admin-only placeholder; a member keeps their member account
   return { data: await adminTeam() }
 }
 

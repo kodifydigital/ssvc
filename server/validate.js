@@ -79,3 +79,52 @@ export function birthdayProblem(b) {
   if (age > 100) return 'Please check your date of birth.'
   return ''
 }
+
+// ---- passwords ---------------------------------------------------------------------------------------------
+// Clerk itself rejects leaked passwords (Have I Been Pwned) and weak ones (zxcvbn "Strong"); these are our own extra rules.
+const COMMON = new Set(`password password1 password12 password123 password1234 passw0rd p@ssw0rd p@ssword p@ssw0rd1 pass1234 qwerty qwerty1 qwerty12 qwerty123 qwertyuiop qwerty123456 qwertyui
+123456 1234567 12345678 123456789 1234567890 12345 123123 111111 000000 654321 123321 112233 121212 666666 7777777 987654321 abc123 abc12345 abcd1234 abcdefgh 1q2w3e4r 1q2w3e 1qaz2wsx
+iloveyou iloveyou1 letmein welcome welcome1 welcome123 admin admin123 admin1234 administrator root toor login master hello hello123 monkey dragon football baseball soccer batman superman
+sunshine princess shadow michael jennifer jordan trustno1 whatever freedom starwars zaq12wsx asdfgh asdfghjk asdf1234 zxcvbn zxcvbnm zxcv1234 changeme default guest test test123 test1234 secret
+volleyball ssvc shrimp spikers shrimpspikers kodify kodifydigital malaysia kualalumpur sayang cintakamu abcd123 passwd letmein123 monkey123 dragon123 master123 hello1234 iloveyou123`.split(/\s+/))
+
+const leet = s => s.toLowerCase().replace(/@/g, 'a').replace(/\$/g, 's').replace(/[!|]/g, 'i').replace(/0/g, 'o').replace(/1/g, 'l').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't')
+const strip = s => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+const SEQ = 'abcdefghijklmnopqrstuvwxyz0123456789'
+const KEYS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm', '1234567890']
+const hasRun = (p, n) => {
+  const l = p.toLowerCase()
+  for (let i = 0; i + n <= l.length; i++) {
+    const w = l.slice(i, i + n), r = [...w].reverse().join('')
+    if (SEQ.includes(w) || SEQ.includes(r) || KEYS.some(k => k.includes(w) || k.includes(r))) return true
+  }
+  return false
+}
+
+/**
+ * Checks a new password. `who` = { email, name } so it cannot be built from the person's own details.
+ * Returns the rule list (for a live checklist) and the first blocking reason beyond those rules, if any.
+ */
+export function passwordCheck(password, who = {}) {
+  const p = String(password ?? '')
+  const rules = [
+    { id: 'length', label: 'At least 8 characters', ok: p.length >= 8 },
+    { id: 'lower', label: 'A lowercase letter (a-z)', ok: /[a-z]/.test(p) },
+    { id: 'upper', label: 'An uppercase letter (A-Z)', ok: /[A-Z]/.test(p) },
+    { id: 'number', label: 'A number (0-9)', ok: /\d/.test(p) },
+    { id: 'symbol', label: 'A symbol, like ! @ # $ % & *', ok: /[^A-Za-z0-9\s]/.test(p) },
+  ]
+  let blocked = ''
+  if (p.length > 72) blocked = 'Use at most 72 characters.'
+  else if (/\s/.test(p)) blocked = 'Spaces are not allowed.'
+  else if (p.length >= 8) {
+    const norm = strip(leet(p)), plain = strip(p)
+    const email = String(who.email ?? '').toLowerCase()
+    const parts = [email.split('@')[0], ...String(who.name ?? '').toLowerCase().split(/\s+/)].map(strip).filter(x => x.length >= 3)
+    if ([...COMMON].some(c => plain === c || norm === strip(leet(c)) || (c.length >= 6 && (plain.startsWith(c) || norm.startsWith(strip(leet(c)))) && plain.length <= c.length + 4))) blocked = 'That password is too common. Choose something harder to guess.'
+    else if (parts.some(x => plain.includes(x) || norm.includes(strip(leet(x))))) blocked = 'Your password must not contain your email or name.'
+    else if (/(.)\1{3,}/.test(p)) blocked = 'Avoid repeating the same character many times.'
+    else if (hasRun(p, 5)) blocked = 'Avoid simple sequences like 12345 or qwerty.'
+  }
+  return { rules, ok: rules.every(r => r.ok) && !blocked, blocked }
+}
