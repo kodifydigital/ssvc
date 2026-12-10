@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useInstall } from '../lib/install'
 
@@ -11,8 +12,8 @@ function Guide({ mode, onClose }: { mode: 'ios' | 'manual'; onClose: () => void 
     ? [['Open this page in Safari', 'Add to Home Screen only works from Safari on iPhone and iPad.'], ['Tap the Share button', 'The square with an arrow pointing up, at the bottom of the screen.'], ['Choose "Add to Home Screen"', 'Scroll down the list if you cannot see it.'], ['Tap "Add"', 'Then open SSVC from your home screen and turn on alerts.']]
     : [['Tap the menu button', 'The three dots (⋮) at the top right of your browser.'], ['Choose "Install app" or "Add to Home screen"', 'The wording depends on your phone.'], ['Tap "Install" or "Add"', 'Then open SSVC from your home screen and turn on alerts.']]
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[70] grid place-items-end bg-black/70 backdrop-blur-sm sm:place-items-center sm:px-5" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="guide-title">
-      <motion.div initial={{ y: 40 }} animate={{ y: 0 }} exit={{ y: 40 }} onClick={e => e.stopPropagation()} className="w-full max-w-md rounded-t-[2rem] border-t-2 border-gold/60 bg-court-2 p-6 shadow-2xl ring-1 ring-gold/25 sm:rounded-[2rem]">
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[80] grid place-items-end bg-black/70 backdrop-blur-sm sm:place-items-center sm:px-5" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="guide-title">
+      <motion.div initial={{ y: 40 }} animate={{ y: 0 }} exit={{ y: 40 }} onClick={e => e.stopPropagation()} className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-[2rem] border-t-2 border-gold/60 bg-court-2 p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl ring-1 ring-gold/25 sm:rounded-[2rem]">
         <h2 id="guide-title" className="font-display text-4xl">ADD SSVC TO YOUR PHONE</h2>
         <p className="mb-5 mt-1 text-sm text-white/65">Do this once, and you get an alert the moment a new event is posted.</p>
         <ol className="space-y-4">
@@ -40,7 +41,8 @@ export default function InstallButton({ className = '', variant = 'outline', lab
   return (
     <div className={className}>
       <button type="button" onClick={() => (mode === 'prompt' ? void install() : setGuide(true))} className={`flex items-center gap-2 transition ${style}`}><Download />{label}</button>
-      <AnimatePresence>{guide && (mode === 'ios' || mode === 'manual') && <Guide mode={mode} onClose={() => setGuide(false)} />}</AnimatePresence>
+      {/* Portal: a parent with backdrop-filter (the install bar) would otherwise trap this "fixed" panel inside itself. */}
+      {createPortal(<AnimatePresence>{guide && (mode === 'ios' || mode === 'manual') && <Guide mode={mode} onClose={() => setGuide(false)} />}</AnimatePresence>, document.body)}
     </div>
   )
 }
