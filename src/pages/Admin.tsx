@@ -204,29 +204,41 @@ export function AdminDashboard() {
               {loadingList && list && <Spinner size={16} className="text-gold" />}
             </div>
             {!list ? <LoadingBlock text="Loading members..." className="rounded-none bg-transparent ring-0" /> : (
-            <div className="overflow-x-auto">
-            <table className="w-full min-w-[56rem] text-left text-sm">
+            <div>
+            <table className="w-full table-fixed text-left text-sm">
               <thead className="text-[11px] uppercase tracking-widest text-white/45">
-                <tr>{['Member', 'Phone', 'IC number', 'Gender', 'Born', 'Status', 'Valid until', ''].map(h => <th key={h} className="whitespace-nowrap px-5 py-3 font-bold">{h}</th>)}</tr>
+                <tr>
+                  <th className="px-4 py-3 font-bold">Member</th>
+                  <th className="hidden px-3 py-3 font-bold md:table-cell md:w-36">Phone</th>
+                  <th className="hidden px-3 py-3 font-bold xl:table-cell xl:w-24">Gender</th>
+                  <th className="hidden w-40 px-3 py-3 font-bold sm:table-cell">Status</th>
+                  <th className="hidden px-3 py-3 font-bold xl:table-cell xl:w-32">Valid until</th>
+                  <th className="w-[8.5rem] px-3 py-3 sm:w-44"><span className="sr-only">Actions</span></th>
+                </tr>
               </thead>
               <tbody className={loadingList ? 'opacity-60 transition' : 'transition'}>
                 {list.map(m => (
                   <Fragment key={m.id}>
                   <tr className="border-t border-white/[.07] transition hover:bg-white/[.04]">
-                    <td className="px-5 py-3.5">
+                    <td className="px-4 py-3.5">
                       <div className="flex items-center gap-3">
                         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-spike to-gold font-display text-xl text-white">{m.name.trim().charAt(0).toUpperCase()}</span>
-                        <div className="min-w-0"><div className="truncate font-bold">{m.name} {m.member_no && <span className="ml-1 rounded-full bg-gold/15 px-2 py-0.5 align-middle font-mono text-[11px] font-bold text-gold">{m.member_no}</span>}</div><div className="truncate text-xs text-white/55">{m.email}</div></div>
+                        <div className="min-w-0">
+                          <div className="truncate font-bold" title={m.name}>{m.name}</div>
+                          <div className="truncate text-xs text-white/55" title={m.email}>{m.email}</div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            {m.member_no && <span className="rounded-full bg-gold/15 px-2 py-0.5 font-mono text-[11px] font-bold text-gold">{m.member_no}</span>}
+                            <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold sm:hidden ${COLOR[m.status]}`}>{LABEL[m.status]}</span>
+                          </div>
+                        </div>
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-5 py-3.5 text-white/85">{m.phone}</td>
-                    <td className="whitespace-nowrap px-5 py-3.5 font-mono text-[13px] tracking-wide text-white/80">{fmtIc(m.ic_number)}</td>
-                    <td className="px-5 py-3.5"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${m.gender === 'Female' ? 'bg-pink-400/15 text-pink-200' : 'bg-sky/15 text-sky'}`}>{m.gender === 'Female' ? 'Female' : m.gender === 'Male' ? 'Male' : '-'}</span></td>
-                    <td className="whitespace-nowrap px-5 py-3.5 text-white/80">{fmtShort(m.birthday)}</td>
-                    <td className="px-5 py-3.5"><span className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ${COLOR[m.status]}`}>{LABEL[m.status]}</span>{m.approved_by && <div className="mt-1 max-w-36 truncate text-[11px] text-white/50" title={`Approved by ${m.approved_by.name}`}>by {m.approved_by.name}</div>}</td>
-                    <td className="whitespace-nowrap px-5 py-3.5 text-white/80">{fmtShort(m.membership_ends_at)}</td>
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+                    <td className="hidden truncate px-3 py-3.5 text-white/85 md:table-cell">{m.phone}</td>
+                    <td className="hidden px-3 py-3.5 xl:table-cell"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${m.gender === 'Female' ? 'bg-pink-400/15 text-pink-200' : 'bg-sky/15 text-sky'}`}>{m.gender === 'Female' ? 'Female' : m.gender === 'Male' ? 'Male' : '-'}</span></td>
+                    <td className="hidden px-3 py-3.5 sm:table-cell"><span className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ${COLOR[m.status]}`}>{LABEL[m.status]}</span>{m.approved_by && <div className="mt-1 truncate text-[11px] text-white/50" title={`Approved by ${m.approved_by.name}`}>by {m.approved_by.name}</div>}</td>
+                    <td className="hidden px-3 py-3.5 text-white/80 xl:table-cell">{fmtShort(m.membership_ends_at)}</td>
+                    <td className="px-3 py-3.5">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
                         <button onClick={() => setOpen(open === m.id ? null : m.id)} className="rounded-full border border-white/20 px-3.5 py-1.5 text-xs font-bold text-white/80 transition hover:bg-white/10">{open === m.id ? 'Hide' : 'Details'}</button>
                         {m.status === 'active'
                           ? <button onClick={() => act(m, 'reject')} className="rounded-full bg-spike/15 px-3.5 py-1.5 text-xs font-bold text-spike transition hover:bg-spike/25">Revoke</button>
@@ -235,9 +247,12 @@ export function AdminDashboard() {
                     </td>
                   </tr>
                   {open === m.id && (
-                    <tr className="bg-black/20"><td colSpan={8} className="px-5 py-5">
+                    <tr className="bg-black/20"><td colSpan={6} className="px-5 py-5">
                       <dl className="grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
                         {([
+                          ['IC number', fmtIc(m.ic_number)], ['Date of birth', fmtShort(m.birthday)],
+                          ['Phone', m.phone || '-'], ['Gender', m.gender === 'Male' ? 'Lelaki (Male)' : m.gender === 'Female' ? 'Perempuan (Female)' : '-'],
+                          ['Membership valid until', fmtShort(m.membership_ends_at)],
                           ['Played volleyball before', yn(m.has_played, 'Pernah', 'Tidak pernah')], ['Preferred positions', m.positions?.length ? m.positions.join(', ') : '-'],
                           ['Played in tournaments', yn(m.played_tournament, 'Pernah', 'Tidak pernah')], ['Other club / team experience', m.other_club_experience || '-'],
                           ['Reason for joining', m.join_reason || '-'], ['Ready for regular training', yn(m.ready_training, 'Ya', 'Tidak')],
@@ -249,7 +264,7 @@ export function AdminDashboard() {
                   )}
                   </Fragment>
                 ))}
-                {list.length === 0 && <tr><td colSpan={8} className="px-5 py-12 text-center text-white/50">No members found.</td></tr>}
+                {list.length === 0 && <tr><td colSpan={6} className="px-5 py-12 text-center text-white/50">No members found.</td></tr>}
               </tbody>
             </table>
             </div>
