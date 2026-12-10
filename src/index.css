@@ -101,3 +101,17 @@ select.input {
   color-scheme: dark;
 }
 select.input option { background: #1a0b0c; color: #fff1d6; }
+
+/* Password field: a clearly visible gold eye, and no pale-blue browser autofill colour that hid it. */
+.cl-formFieldInputShowPasswordButton { color: #f6b92b !important; opacity: 1 !important; background: transparent !important; }
+.cl-formFieldInputShowPasswordButton svg, .cl-formFieldInputShowPasswordIcon { color: #f6b92b !important; opacity: 1 !important; width: 1.2rem !important; height: 1.2rem !important; }
+.cl-formFieldInputShowPasswordButton:hover { color: #ffd466 !important; }
+.cl-formFieldInput:-webkit-autofill, .cl-formFieldInput:-webkit-autofill:hover, .cl-formFieldInput:-webkit-autofill:focus {
+  -webkit-text-fill-color: #fff1d6 !important;
+  caret-color: #fff1d6;
+  -webkit-box-shadow: 0 0 0 100px #2a1517 inset !important;
+  box-shadow: 0 0 0 100px #2a1517 inset !important;
+  transition: background-color 9999s ease-out 0s;
+}
+/* "Forgot password?" and similar links: gold instead of red on the dark panel. */
+.cl-formFieldAction, .cl-formFieldAction__password { color: #f6b92b !important; }
