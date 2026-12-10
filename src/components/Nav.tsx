@@ -6,6 +6,7 @@ import { markNotificationsRead, notifications, type Notice } from '../lib/api'
 import { timeAgo } from '../lib/format'
 import { usePush } from '../lib/push'
 import { Spinner } from './Loading'
+import InstallButton from './InstallButton'
 
 function Bell() {
   const { pathname } = useLocation()
@@ -51,6 +52,7 @@ function Bell() {
                 {push.error && <p role="alert" className="mt-2 text-xs text-spike">{push.error}</p>}
               </div>
             )}
+            <InstallButton className="border-b border-white/10 px-5 py-3" />
             <div className="max-h-96 overflow-y-auto">
               {data.items.length === 0 && <p className="px-5 py-8 text-center text-sm text-white/60">Nothing yet.</p>}
               {data.items.map(n => (

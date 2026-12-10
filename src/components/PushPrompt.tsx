@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useMe } from '../lib/api'
 import { usePush } from '../lib/push'
 import { Spinner } from './Loading'
+import InstallButton from './InstallButton'
 
 const KEY = 'ssvc.pushPromptDismissedAt'
 const REASK_DAYS = 3
@@ -34,14 +35,16 @@ export default function PushPrompt() {
             <h2 id="push-title" className="font-display text-4xl">NEVER MISS AN EVENT</h2>
             {push.state === 'needs-install' ? (
               <>
-                <p className="mt-2 text-white/70">To get alerts on your iPhone, tap <b>Share</b>, then <b>Add to Home Screen</b>, and open SSVC from there. Then turn alerts on.</p>
-                <button onClick={later} className="btn-fire mt-6 w-full rounded-full py-3 font-bold">Got it</button>
+                <p className="mt-2 text-white/70">On iPhone, alerts work once SSVC is on your home screen. It only takes a few seconds.</p>
+                <InstallButton className="mt-5" />
+                <button onClick={later} className="mt-3 w-full rounded-full py-2 text-sm text-white/55 hover:text-white">Not now</button>
               </>
             ) : (
               <>
                 <p className="mt-2 text-white/70">Places fill up fast. Turn on alerts and we will tell you the moment a new event is posted, even when the app is closed.</p>
                 {push.error && <p role="alert" className="mt-3 text-sm text-spike">{push.error}</p>}
                 <button onClick={push.enable} disabled={push.busy} className="btn-fire mt-6 flex w-full items-center justify-center gap-2 rounded-full py-3 font-bold disabled:opacity-60">{push.busy && <Spinner size={18} />}Turn on alerts</button>
+                <InstallButton className="mt-3" />
                 <button onClick={later} className="mt-3 w-full rounded-full py-2 text-sm text-white/55 hover:text-white">Not now</button>
               </>
             )}
