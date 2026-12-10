@@ -6,6 +6,7 @@ import PaymentPanel, { WhatsAppLinks, usePaymentSettings } from '../components/P
 import { MEMBERSHIP, logout, submitPayment, useMe, type Status } from '../lib/api'
 import { fmtDate } from '../lib/format'
 import { PageLoading } from '../components/Loading'
+import InstallBanner from '../components/InstallBanner'
 
 const Loading = () => <PageLoading text="Loading your membership..." />
 
@@ -62,6 +63,7 @@ export function StatusPage() {
 
   return (
     <Shell title={`HI, ${user.name.split(' ')[0].toUpperCase()}`} sub={msg[user.status]}>
+      <InstallBanner />
       {user.member_no && <p className="mb-5 inline-block rounded-full bg-gold/15 px-4 py-1.5 font-mono text-sm font-bold tracking-widest text-gold ring-1 ring-gold/40">MEMBER NO. {user.member_no}</p>}
       {user.status !== 'expired' && (
         <ol className="mb-8 space-y-4">

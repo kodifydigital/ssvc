@@ -6,6 +6,7 @@ import { events, joinEvent, leaveEvent, payEvent, useMe, type EventItem } from '
 import type { PaymentSettings } from '../lib/api'
 import { fmtDateTime, fmtMoney } from '../lib/format'
 import { LoadingBlock } from '../components/Loading'
+import InstallBanner from '../components/InstallBanner'
 
 function EventCard({ ev, cfg, onChange }: { ev: EventItem; cfg: PaymentSettings; onChange: (e: EventItem) => void }) {
   const [busy, setBusy] = useState(false)
@@ -113,6 +114,8 @@ export default function Events() {
       <div className="relative mx-auto max-w-3xl">
         <h1 className="font-display text-6xl md:text-8xl">CLUB <span className="text-gold">EVENTS</span></h1>
         <p className="mb-8 mt-1 text-white/65">Tell us if you are joining. Places are limited, and payment is due before 5PM the day before.</p>
+
+        {user && <InstallBanner />}
 
         {user && user.status !== 'active' && (
           <div className="mb-6 rounded-2xl bg-spike/20 px-5 py-4 text-spike">

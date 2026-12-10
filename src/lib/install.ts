@@ -9,14 +9,19 @@ const ping = () => listeners.forEach(f => f())
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e as InstallEvent; ping() })
 window.addEventListener('appinstalled', () => { deferred = null; ping() })
 
-const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent)
+const ua = navigator.userAgent
+const isIos = /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1)
+const isAndroid = /android/i.test(ua)
 const isInstalled = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true
 
-/** 'prompt' = one tap installs (Android/Chrome), 'ios' = needs the Share > Add to Home Screen steps, 'none' = installed or not possible. */
+/**
+ * 'prompt' = one tap installs (Chrome/Edge/Android), 'ios' = Share > Add to Home Screen steps,
+ * 'manual' = a phone browser that did not offer one-tap install (show the browser-menu steps), 'none' = already installed / a computer.
+ */
 export function useInstall() {
   const [, force] = useState(0)
   useEffect(() => { const f = () => force(n => n + 1); listeners.add(f); return () => { listeners.delete(f) } }, [])
-  const mode: 'prompt' | 'ios' | 'none' = isInstalled() ? 'none' : deferred ? 'prompt' : isIos ? 'ios' : 'none'
+  const mode: 'prompt' | 'ios' | 'manual' | 'none' = isInstalled() ? 'none' : deferred ? 'prompt' : isIos ? 'ios' : isAndroid ? 'manual' : 'none'
   async function install() {
     if (!deferred) return
     await deferred.prompt()

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { logout, useMe } from '../lib/api'
+import InstallButton from './InstallButton'
 
 /** Avatar button in the top bar: who is signed in, links to profile and status, and Log out. */
 export default function ProfileMenu() {
@@ -44,6 +45,7 @@ export default function ProfileMenu() {
                   <Link to="/status" role="menuitem" onClick={() => setOpen(false)} className={item}>Membership status</Link>
                 </>
               )}
+              {user?.role !== 'admin' && <InstallButton variant="menu" />}
               <button role="menuitem" onClick={async () => { setOpen(false); await logout(); nav('/') }} className={`${item} text-spike hover:bg-spike/15`}>Log out</button>
             </div>
           </motion.div>
