@@ -36,7 +36,7 @@ export function AdminLogin() {
             <Link to={user?.role === 'member' ? '/status' : '/register'} className="block w-full rounded-full border border-white/25 py-3 font-bold hover:bg-white/10">Go to the member area</Link>
             <button onClick={() => void logout()} className="btn-fire w-full rounded-full py-3 font-bold">Sign out and use another account</button>
           </div>
-        ) : <div className="text-left"><LoginSwitch mode="admin" /><SignIn routing="hash" forceRedirectUrl="/admin" appearance={clerkAppearance} /></div>}
+        ) : <div className="text-left"><LoginSwitch mode="admin" /><SignIn routing="hash" forceRedirectUrl="/admin" appearance={clerkAppearance} /><p className="mt-4 text-center text-sm"><Link to="/forgot-password?as=admin" className="font-bold text-gold hover:underline">Forgot your password?</Link></p></div>}
       </div>
     </div>
   )

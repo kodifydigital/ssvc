@@ -10,6 +10,7 @@ import { Login, Register } from './pages/Auth'
 import { Pay, StatusPage } from './pages/Member'
 import Events from './pages/Events'
 import Profile from './pages/Profile'
+import ForgotPassword from './pages/ForgotPassword'
 import { AdminDashboard, AdminLogin } from './pages/Admin'
 
 export default function App() {
@@ -34,6 +35,7 @@ export default function App() {
         <Route path="/status" element={<StatusPage />} />
         <Route path="/events" element={<Events />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminDashboard />} />
       </Routes>

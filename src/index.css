@@ -118,3 +118,6 @@ select.input option { background: #1a0b0c; color: #fff1d6; }
 
 /* Admin login: no "Sign up" link. Admins are added by the super admin. */
 .admin-login .cl-footerAction { display: none !important; }
+
+/* Password reset happens on our own page (/forgot-password), which applies the club password rules. */
+.cl-formFieldAction__password { display: none !important; }

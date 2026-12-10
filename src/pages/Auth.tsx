@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { SignIn } from '@clerk/react'
 import { clerkAppearance } from '../lib/clerk'
 import { motion } from 'framer-motion'
@@ -254,6 +254,7 @@ export function Login() {
     <Shell title="WELCOME BACK" sub="Log in to see your membership.">
       <LoginSwitch mode="member" />
       <SignIn routing="hash" signUpUrl="/register" forceRedirectUrl="/status" appearance={clerkAppearance} />
+      <p className="mt-4 text-center text-sm"><Link to="/forgot-password" className="font-bold text-gold hover:underline">Forgot your password?</Link></p>
     </Shell>
   )
 }
