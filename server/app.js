@@ -124,8 +124,8 @@ async function register(req) {
   if (await first('select 1 from users where email=$1', [id.email])) fail({ email: 'This email is already registered.' })
 
   const [u] = await query(`insert into users (clerk_id,name,email,phone,gender,birthday,plan,ic_number,has_played,positions,played_tournament,
-      other_club_experience,join_reason,ready_training,ready_tournament,agreed_rules,member_no)
-    values ($1,$2,$3,$4,$5,$6,'yearly',$7,$8,$9,$10,$11,$12,$13,$14,true,nextval('member_no_seq')) returning *`,
+      other_club_experience,join_reason,ready_training,ready_tournament,agreed_rules)
+    values ($1,$2,$3,$4,$5,$6,'yearly',$7,$8,$9,$10,$11,$12,$13,$14,true) returning *`,
   [id.clerkId, d.name.replace(/\s+/g, ' '), id.email, normalizePhone(d.phone), d.gender, d.birthday, ic, d.has_played, JSON.stringify(d.positions), d.played_tournament,
     d.other_club_experience, d.join_reason, d.ready_training, d.ready_tournament])
   return { status: 201, body: { user: await presentUser(u) } }
@@ -221,9 +221,9 @@ async function adminApprove(req, id) {
     let [open] = await q(`select * from payments where user_id=$1 and status='pending' order by id desc limit 1`, [m.id])
     if (!open) [open] = await q(`insert into payments (user_id,plan,amount) values ($1,'yearly',$2) returning *`, [m.id, price])
     const start = dayOf(open.created_at) // the year runs from the day the member paid
-    const [u] = await q(`update users set status='active', membership_starts_at=$2, membership_ends_at=$3 where id=$1 returning *`, [m.id, start, addMonths(start, 12)])
+    const [u] = await q(`update users set status='active', membership_starts_at=$2, membership_ends_at=$3, member_no=coalesce(member_no, nextval('member_no_seq')) where id=$1 returning *`, [m.id, start, addMonths(start, 12)])
     await q(`update payments set status='approved', reviewed_by=$2, reviewed_at=now(), note=null where id=(select max(id) from payments where user_id=$1)`, [m.id, admin.id])
-    const title = 'Membership approved', body = `Welcome to SSVC! Your membership is active until ${fmtWhen(addMonths(start, 12)).split(',')[0]}. You can now join events.`
+    const title = 'Membership approved', body = `Welcome to SSVC! Your member number is SSVC${String(u.member_no).padStart(4, '0')}. Your membership is active until ${fmtWhen(addMonths(start, 12)).split(',')[0]}. You can now join events.`
     await q('insert into notifications (user_id,kind,title,body) values ($1,$2,$3,$4)', [m.id, 'membership_approved', title, body])
     queuePush(m.id, { title, body, url: '/events' })
     return u

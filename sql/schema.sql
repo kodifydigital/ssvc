@@ -89,10 +89,10 @@ create index if not exists push_subscriptions_user on push_subscriptions (user_i
 
 alter table event_registrations add column if not exists reminded_at timestamptz;
 
--- Membership numbers: SSVC0001, SSVC0002, ... given to members in the order they registered.
+-- Membership numbers: SSVC0001, SSVC0002, ... given when the admin approves a member (kept for life, even on renewal).
 create sequence if not exists member_no_seq;
 alter table users add column if not exists member_no int unique;
 update users u set member_no = (select coalesce(max(member_no), 0) from users) + s.rn
-  from (select id, row_number() over (order by id) rn from users where role = 'member' and member_no is null) s
+  from (select id, row_number() over (order by id) rn from users where role = 'member' and status = 'active' and member_no is null) s
   where u.id = s.id;
 select setval('member_no_seq', (select coalesce(max(member_no), 0) from users) + 1, false);

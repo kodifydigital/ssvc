@@ -309,19 +309,27 @@ test('payment reminder: sent once, only to unpaid holders within 24h of the dead
   assert.ok(!(await kinds('cat')).includes('payment_reminder'))
 })
 
-test('membership numbers: SSVC0001 upwards in order, backfilled for existing members, searchable', async () => {
+test('membership numbers: given on approval only, SSVC0001 upwards, kept on renewal, backfilled for active members, searchable', async () => {
   const a = await signUp('ann', 1), b = await signUp('bob', 2)
-  assert.equal(a.member_no, 'SSVC0001'); assert.equal(b.member_no, 'SSVC0002')
-  assert.equal((await api('GET', '/me', undefined, 'ann')).body.user.member_no, 'SSVC0001')
-  const found = (await api('GET', '/admin/members?q=ssvc0002', undefined, 'admin')).body.data
-  assert.deepEqual(found.map(m => m.member_no), ['SSVC0002'])
-  // Existing members without a number get one, continuing after the highest.
-  await query('update users set member_no = null where id = $1', [a.id])
+  assert.equal(a.member_no, null) // registering is not enough
+  await api('POST', '/payments', undefined, 'bob')
+  const bobApproved = (await api('POST', `/admin/members/${b.id}/approve`, undefined, 'admin')).body.user
+  assert.equal(bobApproved.member_no, 'SSVC0001') // first approved, not first registered
+  await api('POST', '/payments', undefined, 'ann')
+  assert.equal((await api('POST', `/admin/members/${a.id}/approve`, undefined, 'admin')).body.user.member_no, 'SSVC0002')
+  assert.equal((await api('GET', '/me', undefined, 'ann')).body.user.member_no, 'SSVC0002')
+  assert.match((await api('GET', '/notifications', undefined, 'ann')).body.items[0].body, /SSVC0002/)
+  // Revoke and approve again: same number.
+  await api('POST', `/admin/members/${a.id}/reject`, undefined, 'admin')
+  assert.equal((await api('POST', `/admin/members/${a.id}/approve`, undefined, 'admin')).body.user.member_no, 'SSVC0002')
+  const found = (await api('GET', '/admin/members?q=ssvc0001', undefined, 'admin')).body.data
+  assert.deepEqual(found.map(m => m.member_no), ['SSVC0001'])
+  // Active members without a number (existing data) get one; people not yet approved do not.
+  const c = await signUp('cat', 3)
+  await query('update users set member_no = null where id = $1', [b.id])
   const { readFileSync } = await import('node:fs')
   const sql = readFileSync(new URL('../sql/schema.sql', import.meta.url), 'utf8')
-  for (const s of sql.split(/;\s*\n/).map(x => x.trim()).filter(x => /^(update users u set member_no|select setval)/.test(x))) await query(s)
-  const nums = (await query(`select member_no from users where role='member' order by id`)).map(r => r.member_no)
-  assert.deepEqual(nums, [3, 2])
-  const c = await signUp('cat', 3)
-  assert.equal(c.member_no, 'SSVC0004')
+  for (const x of sql.split(/;\s*\n/).map(x => x.trim()).filter(x => /^(update users u set member_no|select setval)/.test(x))) await query(x)
+  const nums = Object.fromEntries((await query(`select id, member_no from users where role='member'`)).map(r => [r.id, r.member_no]))
+  assert.equal(nums[b.id], 3); assert.equal(nums[c.id], null)
 })
