@@ -131,15 +131,16 @@ export default function AdminEvents({ onChanged }: { onChanged: () => void }) {
       {msg && <p role="status" className="rounded-xl bg-emerald-400/20 px-4 py-2 text-sm text-emerald-300">{msg}</p>}
       {err && <p role="alert" className="rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
 
-      {form === 'new'
-        ? <EventForm onCancel={() => setForm(null)} onSaved={() => { setForm(null); setView('upcoming'); setMsg('Event created. All registered members have been notified.'); refresh() }} />
-        : <button onClick={() => { setForm('new'); setMsg('') }} className="btn-fire rounded-full px-7 py-3 font-bold transition hover:scale-105">+ Create event</button>}
-
-      <div role="tablist" className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-full bg-white/[.06] p-1 ring-1 ring-white/10">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div role="tablist" className="flex max-w-full gap-1 overflow-x-auto rounded-full bg-white/[.06] p-1 ring-1 ring-white/10">
         {([['upcoming', 'Upcoming'], ['history', 'History'], ['cancelled', 'Cancelled']] as const).map(([k, l]) => (
           <button key={k} role="tab" aria-selected={view === k} onClick={() => { setView(k); setOpen(null); setForm(null) }} className={`whitespace-nowrap rounded-full px-5 py-2 text-sm font-bold transition ${view === k ? 'bg-gold text-court' : 'text-white/70 hover:bg-white/10'}`}>{l}<span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${view === k ? 'bg-court/15' : 'bg-white/10'}`}>{list ? counts[k] : '-'}</span></button>
         ))}
       </div>
+      {form !== 'new' && <button onClick={() => { setForm('new'); setMsg('') }} className="btn-fire ml-auto rounded-full px-6 py-2.5 text-sm font-bold transition hover:scale-105">+ Create event</button>}
+      </div>
+
+      {form === 'new' && <EventForm onCancel={() => setForm(null)} onSaved={() => { setForm(null); setView('upcoming'); setMsg('Event created. All registered members have been notified.'); refresh() }} />}
 
       {!list ? (err ? null : <LoadingBlock text="Loading events..." />) : shown.length === 0 && <p className="rounded-3xl bg-gradient-to-br from-white/[.06] to-spike/10 p-10 text-center ring-1 ring-gold/15 text-white/60">{EMPTY[view]}</p>}
 

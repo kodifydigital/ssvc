@@ -52,6 +52,7 @@ export function AdminDashboard() {
   const [err, setErr] = useState('')
   const [price, setPrice] = useState<number | null>(null)
   const [open, setOpen] = useState<number | null>(null)
+  const [menu, setMenu] = useState(false)
   const isAdmin = user?.role === 'admin'
 
   const loadSummary = useCallback(async () => {
@@ -93,12 +94,60 @@ export function AdminDashboard() {
     ['Total sign-ups', stats.total, 'text-sky'], ['Membership revenue (RM)', stats.revenue, 'text-spike'], ['Event revenue (RM)', stats.event_revenue, 'text-spike'],
   ] as const)
 
+  const TABS = [
+    ['review', 'Payments to review', 'M3 10h18M7 15h2m4 0h4M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', pending.length],
+    ['all', 'All members', 'M16 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM4 21a8 8 0 0 1 16 0', 0],
+    ['events', 'Events', 'M8 3v3m8-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 0],
+    ['settings', 'Payment settings', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z', 0],
+  ] as const
+  const TITLE = { review: 'Payments to review', all: 'All members', events: 'Events', settings: 'Payment settings' }
+
+  const sidebar = (
+    <div className="flex h-full flex-col">
+      <Link to="/" className="flex items-center gap-3 px-5 py-6"><img src="/logo.jpg" alt="" className="h-11 w-11 rounded-xl shadow-[0_0_24px_rgba(229,37,27,.5)]" /><span className="font-display text-2xl leading-6">ADMIN<br /><span className="text-gold">CONSOLE</span></span></Link>
+      <nav className="flex-1 space-y-1.5 px-3" aria-label="Admin menu">
+        {TABS.map(([k, label, icon, badge]) => (
+          <button key={k} onClick={() => { setTab(k); setMenu(false) }} aria-current={tab === k ? 'page' : undefined}
+            className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${tab === k ? 'btn-fire text-white' : 'text-white/75 hover:bg-white/10'}`}>
+            <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={icon} /></svg>
+            <span className="flex-1">{label}</span>
+            {badge > 0 && <span className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold ${tab === k ? 'bg-white/25' : 'bg-gold text-court'}`}>{badge}</span>}
+          </button>
+        ))}
+      </nav>
+      <div className="m-3 space-y-3 rounded-2xl bg-white/[.06] p-4 ring-1 ring-white/10">
+        <div className="flex items-center gap-3">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-spike to-gold font-display text-2xl text-white">{user.name.trim().charAt(0).toUpperCase()}</span>
+          <div className="min-w-0"><div className="truncate text-sm font-bold">{user.name}</div><div className="truncate text-xs text-white/55">{user.email}</div><div className="mt-0.5 text-[11px] font-bold uppercase tracking-widest text-gold">Admin</div></div>
+        </div>
+        <button onClick={async () => { await logout(); nav('/admin/login') }} className="flex w-full items-center justify-center gap-2 rounded-full border border-white/25 py-2.5 text-sm font-bold transition hover:bg-white/10">
+          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>Log out
+        </button>
+      </div>
+    </div>
+  )
+
   return (
-    <div className="mx-auto max-w-6xl px-5 py-8">
-      <header className="mb-8 flex items-center justify-between border-b border-gold/25 pb-5">
-        <Link to="/" className="flex items-center gap-2"><img src="/logo.jpg" alt="" className="h-12 w-12 rounded-lg shadow-[0_0_24px_rgba(229,37,27,.5)]" /><span className="font-display text-3xl">ADMIN <span className="text-gold">CONSOLE</span></span></Link>
-        <button onClick={async () => { await logout(); nav('/admin/login') }} className="rounded-full border border-white/25 px-5 py-2 text-sm font-bold hover:bg-white/10">Log out</button>
+    <div className="min-h-screen lg:pl-64">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-gold/20 bg-court-2/80 backdrop-blur-xl lg:block">{sidebar}</aside>
+
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/10 bg-court/80 px-4 py-3 backdrop-blur-md lg:hidden">
+        <Link to="/" className="flex items-center gap-2"><img src="/logo.jpg" alt="" className="h-9 w-9 rounded-lg" /><span className="font-display text-xl">ADMIN <span className="text-gold">CONSOLE</span></span></Link>
+        <button onClick={() => setMenu(true)} aria-label="Open menu" className="relative grid h-10 w-10 place-items-center rounded-full bg-white/10">
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          {pending.length > 0 && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-gold" />}
+        </button>
       </header>
+      <AnimatePresence>
+        {menu && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 bg-black/60 lg:hidden" onClick={() => setMenu(false)}>
+            <motion.aside initial={{ x: -288 }} animate={{ x: 0 }} exit={{ x: -288 }} transition={{ type: 'tween', duration: 0.2 }} onClick={e => e.stopPropagation()} className="h-full w-72 max-w-[85vw] border-r border-gold/20 bg-court-2">{sidebar}</motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+    <main className="mx-auto max-w-6xl px-5 py-8">
+      <h1 className="mb-6 font-display text-5xl">{TITLE[tab].toUpperCase()}</h1>
 
       {err && <p role="alert" className="mb-4 rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
 
@@ -108,12 +157,6 @@ export function AdminDashboard() {
           <motion.div key={l} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }} className="rounded-3xl border-t border-gold/40 bg-gradient-to-br from-white/[.07] to-spike/10 p-5 ring-1 ring-gold/15">
             <div className={`font-display text-6xl ${c}`}>{n}</div><div className="text-sm text-white/60">{l}</div>
           </motion.div>
-        ))}
-      </div>
-
-      <div className="mb-5 flex flex-wrap gap-2">
-        {([['review', `Payments to review (${pending.length})`], ['all', 'All members'], ['events', 'Events'], ['settings', 'Payment settings']] as const).map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)} className={`rounded-full px-5 py-2 text-sm font-bold transition ${tab === k ? 'btn-fire text-white' : 'bg-white/10 hover:bg-white/20'}`}>{l}</button>
         ))}
       </div>
 
@@ -210,6 +253,7 @@ export function AdminDashboard() {
           </div>
         </div>
       )}
+    </main>
     </div>
   )
 }
