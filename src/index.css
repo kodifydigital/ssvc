@@ -59,3 +59,24 @@ select.input option { color: #140607; }
   box-shadow: 0 8px 24px rgba(229, 37, 27, .35);
 }
 .btn-fire:hover { filter: brightness(1.1); }
+
+/* ---- Clerk sign-in / sign-up: centred, readable on the dark SSVC panel ---- */
+.cl-rootBox { width: 100%; display: flex; justify-content: center; }
+.cl-cardBox { width: 100%; max-width: 26rem; margin-inline: auto; background: transparent !important; box-shadow: none !important; border: 0 !important; }
+.cl-card { background: transparent !important; box-shadow: none !important; border: 0 !important; padding: 0 !important; }
+.cl-footer, .cl-footer > *, .cl-footerAction { background: transparent !important; }
+.cl-headerTitle { color: #fff1d6 !important; text-align: center; font-weight: 800; }
+.cl-headerSubtitle { color: rgba(255, 241, 214, .75) !important; text-align: center; }
+.cl-formFieldLabel, .cl-formFieldLabelRow { color: #fff1d6 !important; font-weight: 600; }
+.cl-formFieldInput { color: #fff1d6 !important; background: rgba(255, 255, 255, .08) !important; border: 1px solid rgba(255, 241, 214, .3) !important; }
+.cl-formFieldInput::placeholder { color: rgba(255, 241, 214, .5); }
+.cl-formFieldInput:focus { border-color: #f6b92b !important; box-shadow: 0 0 0 3px rgba(246, 185, 43, .25) !important; }
+.cl-formButtonPrimary { background: linear-gradient(90deg, #e5251b, #ff7a1a) !important; color: #fff !important; font-weight: 700; border-radius: 9999px; padding-block: .8rem; }
+.cl-footerActionText, .cl-footerActionText + .cl-footerActionLink { font-size: .95rem; }
+.cl-footerActionText { color: rgba(255, 241, 214, .75) !important; }
+.cl-footerActionLink { color: #f6b92b !important; font-weight: 700; }
+.cl-formFieldInputShowPasswordButton, .cl-formFieldInputShowPasswordIcon { color: #fff1d6 !important; }
+.cl-identityPreviewText, .cl-identityPreviewEditButton, .cl-formResendCodeLink, .cl-otpCodeFieldInput { color: #fff1d6 !important; }
+.cl-formFieldErrorText { color: #ff9a90 !important; }
+.cl-alertText { color: #fff1d6 !important; }
+.cl-internal-b3fm6y, .cl-internal-1dauvpw { color: rgba(255, 241, 214, .6) !important; } /* "Secured by Clerk" */

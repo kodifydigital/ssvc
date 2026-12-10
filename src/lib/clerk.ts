@@ -1,8 +1,23 @@
-import { dark } from '@clerk/ui/themes'
-
-/** Clerk widgets in the SSVC colours (fire red, gold, black). The card is transparent so it sits inside our own panel. */
+/**
+ * Clerk widgets in the SSVC colours (fire red, gold, cream on black).
+ * Clerk Core 3 names: colorForeground = text, colorMutedForeground = hints/labels, colorInput = field background.
+ * The card itself is made transparent in index.css so the form sits inside our own panel.
+ */
 export const clerkAppearance = {
-  baseTheme: dark,
-  variables: { colorPrimary: '#e5251b', colorBackground: '#0c0506', colorText: '#fff1d6', colorInputBackground: 'rgba(255,255,255,.06)', borderRadius: '0.75rem' },
-  elements: { rootBox: 'w-full', cardBox: 'w-full shadow-none', card: 'w-full bg-transparent shadow-none border-0 p-0', footer: 'bg-transparent' },
+  variables: {
+    colorPrimary: '#e5251b',
+    colorPrimaryForeground: '#ffffff',
+    colorBackground: '#0c0506',
+    colorForeground: '#fff1d6',
+    colorMutedForeground: 'rgba(255,241,214,.75)',
+    colorNeutral: '#fff1d6',
+    colorInput: 'rgba(255,255,255,.08)',
+    colorInputForeground: '#fff1d6',
+    colorBorder: 'rgba(255,241,214,.28)',
+    colorDanger: '#ff7a6e',
+    colorSuccess: '#34d399',
+    colorRing: '#f6b92b',
+    borderRadius: '0.75rem',
+    fontSize: '1rem',
+  },
 }
