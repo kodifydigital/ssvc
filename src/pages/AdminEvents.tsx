@@ -110,9 +110,16 @@ export default function AdminEvents({ onChanged }: { onChanged: () => void }) {
   const [open, setOpen] = useState<number | null>(null)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
+  const [view, setView] = useState<'upcoming' | 'history' | 'cancelled'>('upcoming')
   const load = useCallback(() => { adminEvents().then(setList).catch(x => setErr((x as Error).message)) }, [])
   useEffect(load, [load])
   const refresh = () => { load(); onChanged() }
+
+  const bucket = (e: EventItem): 'upcoming' | 'history' | 'cancelled' => (e.status === 'cancelled' ? 'cancelled' : new Date(e.starts_at) < new Date() ? 'history' : 'upcoming')
+  const counts = { upcoming: 0, history: 0, cancelled: 0 }
+  for (const e of list ?? []) counts[bucket(e)]++
+  const shown = (list ?? []).filter(e => bucket(e) === view).sort((a, b) => (view === 'upcoming' ? 1 : -1) * (new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime()))
+  const EMPTY = { upcoming: 'No upcoming events. Create one above.', history: 'No past events yet.', cancelled: 'No cancelled events.' }
 
   async function cancel(ev: EventItem) {
     if (!window.confirm(`Cancel "${ev.title}"? Everyone who signed up is notified, and anyone who paid is flagged for a refund.`)) return
@@ -125,12 +132,18 @@ export default function AdminEvents({ onChanged }: { onChanged: () => void }) {
       {err && <p role="alert" className="rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
 
       {form === 'new'
-        ? <EventForm onCancel={() => setForm(null)} onSaved={() => { setForm(null); setMsg('Event created. All registered members have been notified.'); refresh() }} />
+        ? <EventForm onCancel={() => setForm(null)} onSaved={() => { setForm(null); setView('upcoming'); setMsg('Event created. All registered members have been notified.'); refresh() }} />
         : <button onClick={() => { setForm('new'); setMsg('') }} className="btn-fire rounded-full px-7 py-3 font-bold transition hover:scale-105">+ Create event</button>}
 
-      {!list ? (err ? null : <LoadingBlock text="Loading events..." />) : list.length === 0 && <p className="rounded-3xl bg-gradient-to-br from-white/[.06] to-spike/10 p-10 text-center ring-1 ring-gold/15 text-white/60">No events yet.</p>}
+      <div role="tablist" className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-full bg-white/[.06] p-1 ring-1 ring-white/10">
+        {([['upcoming', 'Upcoming'], ['history', 'History'], ['cancelled', 'Cancelled']] as const).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={view === k} onClick={() => { setView(k); setOpen(null); setForm(null) }} className={`whitespace-nowrap rounded-full px-5 py-2 text-sm font-bold transition ${view === k ? 'bg-gold text-court' : 'text-white/70 hover:bg-white/10'}`}>{l}<span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${view === k ? 'bg-court/15' : 'bg-white/10'}`}>{list ? counts[k] : '-'}</span></button>
+        ))}
+      </div>
 
-      {list?.map(ev => {
+      {!list ? (err ? null : <LoadingBlock text="Loading events..." />) : shown.length === 0 && <p className="rounded-3xl bg-gradient-to-br from-white/[.06] to-spike/10 p-10 text-center ring-1 ring-gold/15 text-white/60">{EMPTY[view]}</p>}
+
+      {shown.map(ev => {
         const past = new Date(ev.starts_at) < new Date()
         return (
           <div key={ev.id} className="rounded-3xl border-t border-gold/40 bg-gradient-to-br from-white/[.07] to-spike/10 p-5 ring-1 ring-gold/15">
