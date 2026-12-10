@@ -1,6 +1,6 @@
 // Client for the SSVC API (see /api and /server). Sign-in is handled by Clerk; every call sends the Clerk session token.
 import { useCallback, useEffect, useState } from 'react'
-import { useAuth } from '@clerk/clerk-react'
+import { useAuth } from '@clerk/react'
 
 export type Status = 'pending_payment' | 'awaiting_approval' | 'active' | 'expired' | 'rejected'
 

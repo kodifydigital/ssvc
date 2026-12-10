@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { SignIn, SignUp } from '@clerk/clerk-react'
+import { SignIn, SignUp } from '@clerk/react'
 import { clerkAppearance } from '../lib/clerk'
 import { motion } from 'framer-motion'
 import { ApiError, MEMBERSHIP, POSITIONS, register, useMe } from '../lib/api'

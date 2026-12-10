@@ -1,4 +1,4 @@
-import { dark } from '@clerk/themes'
+import { dark } from '@clerk/ui/themes'
 
 /** Clerk widgets in the SSVC colours (fire red, gold, black). The card is transparent so it sits inside our own panel. */
 export const clerkAppearance = {
