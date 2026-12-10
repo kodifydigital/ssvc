@@ -34,8 +34,11 @@ beforeEach(async () => {
   await lite.exec('truncate users, payments, settings, events, event_registrations, notifications restart identity cascade')
 })
 
+// Valid Malaysian IC for a man born 5 May 1995 in Selangor (12): last digit odd = male.
+const ic = n => `95050512${String(n).padStart(3, '0')}1`
+const nm = n => `MEMBER ${String.fromCharCode(64 + n)}${String.fromCharCode(64 + n)}X`
 const profile = (n, extra = {}) => ({
-  name: `member ${n}`, ic_number: `9001011234${String(n).padStart(2, '0')}`, has_played: true, positions: ['Setter'], played_tournament: false,
+  name: nm(n), ic_number: ic(n), has_played: true, positions: ['Setter'], played_tournament: false,
   other_club_experience: 'none', join_reason: 'fun', ready_training: true, ready_tournament: true, agreed_rules: true,
   phone: '012-3456789', gender: 'Male', birthday: '1995-05-05', ...extra,
 })
@@ -82,7 +85,7 @@ test('registration validates and rejects duplicate IC', async () => {
   assert.equal(bad.status, 422)
   assert.ok(bad.body.errors.ic_number && bad.body.errors.positions)
   const u = await signUp('ann', 1)
-  assert.equal(u.name, 'MEMBER 1')
+  assert.equal(u.name, nm(1))
   assert.equal(u.status, 'pending_payment')
   const dup = await api('POST', '/register', profile(1), 'bob')
   assert.equal(dup.status, 422)
@@ -176,7 +179,7 @@ test('missed deadline: lapsed payer goes behind everyone waiting', async () => {
   await api('POST', `/events/${e.id}/join`, undefined, 'cat')          // newcomer waits
   const regs = (await api('GET', `/admin/events/${e.id}/registrations`, undefined, 'admin')).body
   const wl = regs.filter(r => r.status === 'waitlisted').map(r => r.member.name)
-  assert.deepEqual(wl, ['MEMBER 3', 'MEMBER 1'])                       // Cat ahead of lapsed Ann
+  assert.deepEqual(wl, [nm(3), nm(1)])                       // Cat ahead of lapsed Ann
   assert.ok((await api('GET', '/notifications', undefined, 'ann')).body.items.some(i => i.kind === 'moved_to_waitlist'))
 })
 
@@ -213,4 +216,38 @@ test('free events confirm immediately; lapsed membership cannot join; expired sh
 test('unknown routes', async () => {
   assert.equal((await api('GET', '/nope')).status, 404)
   assert.equal((await api('DELETE', '/events')).status, 405)
+})
+
+test('registration rejects rubbish: IC, name, phone, birthday, free text', async () => {
+  const bad = async (over, field, re) => {
+    const r = await api('POST', '/register', { ...profile(1), ...over }, 'ann')
+    assert.equal(r.status, 422, JSON.stringify(over))
+    assert.ok(r.body.errors[field], 'expected error on ' + field + ': ' + JSON.stringify(r.body))
+    if (re) assert.match(r.body.errors[field][0], re)
+  }
+  await bad({ ic_number: '950231123451' }, 'ic_number', /real date/)          // 31 Feb
+  await bad({ ic_number: '951305123451' }, 'ic_number', /real date/)          // month 13
+  await bad({ ic_number: '950505001231' }, 'ic_number', /place of birth/)     // place code 00
+  await bad({ ic_number: '111111111111' }, 'ic_number')                       // all the same digit
+  await bad({ ic_number: '960505121231' }, 'ic_number', /different/)          // IC year does not match birthday
+  await bad({ ic_number: '950505121232' }, 'ic_number', /female/)             // last digit even but Male chosen
+  await bad({ name: 'AAAA AAAA' }, 'name')
+  await bad({ name: 'ALI' }, 'name', /full name/)
+  await bad({ name: 'ALI 123' }, 'name', /letters/)
+  await bad({ phone: '12345' }, 'phone')
+  await bad({ phone: '0312345678' }, 'phone')                                 // landline, not a mobile
+  await bad({ phone: '011111111111' }, 'phone')                               // too long / repeated
+  await bad({ birthday: '2030-01-01' }, 'birthday')
+  await bad({ join_reason: '...' }, 'join_reason')
+  await bad({ other_club_experience: 'aaaaaa' }, 'other_club_experience')
+  await bad({ join_reason: 'x'.repeat(501) }, 'join_reason')
+  assert.equal((await api('GET', '/me', undefined, 'ann')).body.user, null)   // nothing was created
+})
+
+test('registration accepts real values and normalises the phone number', async () => {
+  const r = await api('POST', '/register', { ...profile(1), ic_number: '950505-12-3451', phone: '+60 12-345 6789', name: '  ali bin  abu ' }, 'ann')
+  assert.equal(r.status, 201, JSON.stringify(r.body))
+  assert.equal(r.body.user.phone, '0123456789')
+  assert.equal(r.body.user.name, 'ALI BIN ABU')
+  assert.equal(r.body.user.ic_number, '950505123451')
 })

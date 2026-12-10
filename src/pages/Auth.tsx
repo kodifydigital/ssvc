@@ -6,6 +6,10 @@ import { motion } from 'framer-motion'
 import { ApiError, MEMBERSHIP, POSITIONS, register, useMe } from '../lib/api'
 import { usePaymentSettings } from '../components/PaymentPanel'
 import { fmtMoney } from '../lib/format'
+import { birthdayProblem, formatIc, icBirthday, icGender, icProblem, nameProblem, phoneProblem, textProblem } from '../../server/validate.js'
+
+/** Small red message under a field. Renders nothing when there is no message. */
+const Err = ({ msg }: { msg: string | false }) => (msg ? <p role="alert" className="mt-1.5 text-xs font-semibold text-[#ff9a90]">{msg}</p> : null)
 
 export function Shell({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   return (
@@ -64,16 +68,46 @@ function ProfileForm() {
   const [d, setD] = useState<Data>({ name: '', ic: '', birthday: '', phone: '', gender: '', positions: [], otherClub: '', reason: '' })
   const set = <K extends keyof Data>(k: K, v: Data[K]) => setD(x => ({ ...x, [k]: v }))
   const icDigits = d.ic.replace(/\D/g, '')
+  // Messages appear under a field once the person has left it (or tried to continue), not while they are still typing.
+  const [shown, setShown] = useState<Record<string, boolean>>({})
+  const see = (k: string) => setShown(s => ({ ...s, [k]: true }))
+
+  const nameErr = nameProblem(d.name)
+  const icErr = icProblem(icDigits, d.birthday, d.gender)
+  const birthdayErr = birthdayProblem(d.birthday) || (d.birthday && icDigits.length === 12 && icBirthday(icDigits) && icBirthday(icDigits) !== d.birthday ? 'This does not match the date of birth in your IC number.' : '')
+  const phoneErr = phoneProblem(d.phone)
+  const genderErr = d.gender ? '' : 'Please choose Lelaki or Perempuan.'
+
+  /** Typing the IC: dashes are added, and the date of birth and gender are filled in from it. */
+  function onIc(raw: string) {
+    const ic = formatIc(raw)
+    const digits = ic.replace(/\D/g, '')
+    setD(x => {
+      const next = { ...x, ic }
+      if (digits.length === 12 && !icProblem(digits)) {
+        next.birthday = icBirthday(digits) ?? x.birthday
+        next.gender = icGender(digits) ?? x.gender
+      }
+      return next
+    })
+  }
 
   /** Checks the questions of the current page. Returns an error message, or '' when the page is complete. */
   function problem(): string {
+    if (step === 0) {
+      setShown({ name: true, ic: true, birthday: true, phone: true, gender: true })
+      return nameErr || icErr || birthdayErr || phoneErr || genderErr
+    }
     if (!form.current?.reportValidity()) return ' '
-    if (step === 0 && icDigits.length !== 12) return 'The IC number must have 12 digits, e.g. 000501-10-1234.'
     if (step === 1) {
       if (d.hasPlayed === undefined || d.playedTournament === undefined) return 'Please answer all the questions.'
       if (d.positions.length === 0) return 'Choose at least one playing position.'
+      const t = textProblem(d.otherClub, 'Your answer about other clubs')
+      if (t) return t
     }
     if (step === 2) {
+      const t = textProblem(d.reason, 'Your reason for joining')
+      if (t) return t
       if (d.readyTraining === undefined || d.readyTournament === undefined || d.agree === undefined) return 'Please answer all the questions.'
       if (!d.agree) return 'You need to agree to follow the club rules to become a member.'
     }
@@ -115,14 +149,33 @@ function ProfileForm() {
       <form ref={form} onSubmit={submit} className="space-y-4">
         {step === 0 && (
           <>
-            <Field label="Nama penuh (huruf besar)" hint="Full name, in capital letters"><input required value={d.name} onChange={e => set('name', e.target.value.toUpperCase())} className="input uppercase" placeholder="NAMA PENUH" autoComplete="name" maxLength={120} /></Field>
+            <div>
+              <Field label="Nama penuh (huruf besar)" hint="Full name as in your IC, in capital letters"><input required value={d.name} onChange={e => set('name', e.target.value.toUpperCase())} onBlur={() => see('name')} className="input uppercase" placeholder="NAMA PENUH" autoComplete="name" maxLength={120} /></Field>
+              <Err msg={shown.name && nameErr} />
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="No. kad pengenalan" hint="IC number, 12 digits"><input required value={d.ic} onChange={e => set('ic', e.target.value)} className="input" placeholder="000501-10-1234" inputMode="numeric" pattern="[0-9\- ]{12,16}" maxLength={16} /></Field>
-              <Field label="Tarikh lahir" hint="Date of birth"><input type="date" required value={d.birthday} onChange={e => set('birthday', e.target.value)} max={new Date().toISOString().slice(0, 10)} className="input" /></Field>
-              <Field label="No. telefon / WhatsApp" hint="A number we can easily reach you on"><input required value={d.phone} onChange={e => set('phone', e.target.value)} className="input" placeholder="012-3456789" inputMode="tel" pattern="\+?[0-9 \-]{9,15}" autoComplete="tel" /></Field>
-              <Field label="Jantina" hint="Gender">
-                <select required value={d.gender} onChange={e => set('gender', e.target.value)} className="input"><option value="" disabled>Select</option><option value="Male">Lelaki (Male)</option><option value="Female">Perempuan (Female)</option></select>
-              </Field>
+              <div>
+                <Field label="No. kad pengenalan" hint="IC number: the dashes are added for you"><input required value={d.ic} onChange={e => onIc(e.target.value)} onBlur={() => see('ic')} className="input tracking-wider" placeholder="000501-10-1234" inputMode="numeric" autoComplete="off" maxLength={14} /></Field>
+                <Err msg={(shown.ic || icDigits.length === 12) && icErr} />
+              </div>
+              <div>
+                <Field label="Tarikh lahir" hint="Date of birth (filled in from your IC)"><input type="date" required value={d.birthday} onChange={e => set('birthday', e.target.value)} onBlur={() => see('birthday')} min="1920-01-01" max={new Date().toISOString().slice(0, 10)} className="input" /></Field>
+                <Err msg={shown.birthday && birthdayErr} />
+              </div>
+              <div>
+                <Field label="No. telefon / WhatsApp" hint="Malaysian mobile number we can reach you on"><input required value={d.phone} onChange={e => set('phone', e.target.value)} onBlur={() => see('phone')} className="input" placeholder="012-3456789" inputMode="tel" autoComplete="tel" maxLength={16} /></Field>
+                <Err msg={shown.phone && phoneErr} />
+              </div>
+              <fieldset>
+                <legend className="mb-1.5 text-xs font-bold uppercase tracking-widest text-white/60">Jantina <span className="font-normal normal-case tracking-normal text-white/45">· Gender</span></legend>
+                <div className="flex gap-3" role="radiogroup" aria-label="Gender">
+                  {([['Male', 'Lelaki'], ['Female', 'Perempuan']] as const).map(([v, label]) => (
+                    <button key={v} type="button" role="radio" aria-checked={d.gender === v} onClick={() => { set('gender', v); see('gender') }}
+                      className={`flex-1 rounded-xl border px-4 py-3 text-sm font-bold transition ${d.gender === v ? 'btn-fire border-transparent text-white' : 'border-white/25 hover:bg-white/10'}`}>{label}</button>
+                  ))}
+                </div>
+                <Err msg={shown.gender && genderErr} />
+              </fieldset>
             </div>
           </>
         )}

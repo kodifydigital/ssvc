@@ -2,6 +2,7 @@
 import { query, tx, ensureSchema, HttpError } from './db.js'
 import { currentUser, requireUser, requireAdmin } from './auth.js'
 import * as ev from './events.js'
+import { icProblem, nameProblem, normalizePhone, phoneProblem, textProblem, birthdayProblem } from './validate.js'
 import { addMonths, dayOf, deadlineFor, fmtWhen, parseClubTime, today } from './time.js'
 
 export const POSITIONS = ['Setter', 'Outside Hitter (Open)', 'Opposite Hitter', 'Middle Blocker', 'Libero', 'Belum mempunyai posisi / Beginner']
@@ -98,21 +99,25 @@ async function register(req) {
     ready_training: bool(b.ready_training), ready_tournament: bool(b.ready_tournament), phone: str(b.phone), gender: str(b.gender), birthday: str(b.birthday),
   }
   const e = {}
-  if (!d.name) e.name = 'Full name is required.'
-  else if (d.name.length > 120) e.name = 'Full name is too long.'
-  if (ic.length !== 12) e.ic_number = 'IC number must be 12 digits.'
+  if (d.name.length > 120) e.name = 'Full name is too long.'
+  else if (nameProblem(d.name)) e.name = nameProblem(d.name)
+  const icErr = icProblem(ic, d.birthday, d.gender)
+  if (icErr) e.ic_number = icErr
   if (d.has_played === null) e.has_played = 'Please answer if you have played volleyball.'
   if (!d.positions.length) e.positions = 'Choose at least one position.'
   else if (!d.positions.every(p => POSITIONS.includes(p))) e.positions = 'Invalid position.'
   if (d.played_tournament === null) e.played_tournament = 'Please answer if you have played in a tournament.'
-  if (!d.other_club_experience) e.other_club_experience = 'Please tell us about your other club experience.'
-  if (!d.join_reason) e.join_reason = 'Please tell us why you want to join.'
+  const t1 = textProblem(d.other_club_experience, 'Your answer about other clubs'), t2 = textProblem(d.join_reason, 'Your reason for joining')
+  if (t1) e.other_club_experience = t1
+  else if (d.other_club_experience.length > 500) e.other_club_experience = 'That answer is too long (500 characters max).'
+  if (t2) e.join_reason = t2
+  else if (d.join_reason.length > 500) e.join_reason = 'That answer is too long (500 characters max).'
   if (d.ready_training === null) e.ready_training = 'Please answer about training.'
   if (d.ready_tournament === null) e.ready_tournament = 'Please answer about tournaments.'
   if (bool(b.agreed_rules) !== true) e.agreed_rules = 'You must agree to the club rules.'
-  if (!/^\+?[0-9 \-]{9,15}$/.test(d.phone)) e.phone = 'Enter a valid phone number.'
+  if (phoneProblem(d.phone)) e.phone = phoneProblem(d.phone)
   if (!['Male', 'Female'].includes(d.gender)) e.gender = 'Choose a gender.'
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.birthday) || d.birthday >= today()) e.birthday = 'Enter a valid birthday.'
+  if (birthdayProblem(d.birthday)) e.birthday = birthdayProblem(d.birthday)
   if (Object.keys(e).length) fail(e)
   if (await first('select 1 from users where ic_number=$1', [ic])) fail({ ic_number: 'This IC number is already registered.' })
   if (await first('select 1 from users where email=$1', [id.email])) fail({ email: 'This email is already registered.' })
@@ -120,7 +125,7 @@ async function register(req) {
   const [u] = await query(`insert into users (clerk_id,name,email,phone,gender,birthday,plan,ic_number,has_played,positions,played_tournament,
       other_club_experience,join_reason,ready_training,ready_tournament,agreed_rules)
     values ($1,$2,$3,$4,$5,$6,'yearly',$7,$8,$9,$10,$11,$12,$13,$14,true) returning *`,
-  [id.clerkId, d.name, id.email, d.phone, d.gender, d.birthday, ic, d.has_played, JSON.stringify(d.positions), d.played_tournament,
+  [id.clerkId, d.name.replace(/\s+/g, ' '), id.email, normalizePhone(d.phone), d.gender, d.birthday, ic, d.has_played, JSON.stringify(d.positions), d.played_tournament,
     d.other_club_experience, d.join_reason, d.ready_training, d.ready_tournament])
   return { status: 201, body: { user: await presentUser(u) } }
 }
