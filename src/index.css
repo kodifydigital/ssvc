@@ -88,3 +88,16 @@ select.input option { color: #140607; }
 .cl-cardBox { overflow: visible !important; border-radius: 0 !important; }
 .cl-card { overflow: visible !important; padding: 0 .25rem !important; }
 .cl-footer { margin-top: .5rem; }
+
+/* Fallback for any native <select class="input">: own chevron, set in from the border, dark list. (The app uses components/Select.tsx.) */
+select.input {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 2.75rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f6b92b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 1.1rem center;
+  background-size: 1rem;
+  color-scheme: dark;
+}
+select.input option { background: #1a0b0c; color: #fff1d6; }

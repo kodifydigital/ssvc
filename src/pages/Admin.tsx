@@ -4,6 +4,7 @@ import { clerkAppearance } from '../lib/clerk'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import AdminEvents from './AdminEvents'
+import Select from '../components/Select'
 import { LoadingBlock, PageLoading, Skeleton, Spinner } from '../components/Loading'
 import {
   adminApprove, adminMembers, adminReject, adminStats, logout, paymentSettings, saveSettings, useMe,
@@ -190,10 +191,7 @@ export function AdminDashboard() {
         <div>
           <div className="mb-4 flex flex-wrap gap-3">
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, member no., email or phone" className="input max-w-sm" />
-            <select value={filter} onChange={e => setFilter(e.target.value as Status | 'all')} className="input max-w-48">
-              <option value="all">All statuses</option>
-              {(Object.keys(LABEL) as Status[]).map(s => <option key={s} value={s}>{LABEL[s]}</option>)}
-            </select>
+            <Select label="Filter by status" value={filter} onChange={setFilter} className="w-full sm:w-56" options={[{ value: 'all', label: 'All statuses' }, ...(Object.keys(LABEL) as Status[]).map(k => ({ value: k, label: LABEL[k] }))]} />
           </div>
           <div className="overflow-hidden rounded-3xl border-t border-gold/30 bg-gradient-to-br from-white/[.06] to-spike/[.07] ring-1 ring-white/10">
             <div className="flex items-center justify-between border-b border-white/10 px-5 py-3 text-xs font-bold uppercase tracking-widest text-white/50">
