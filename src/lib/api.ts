@@ -29,7 +29,7 @@ export class ApiError extends Error {
   constructor(message: string, status: number, errors: Record<string, string[]> = {}) { super(message); this.status = status; this.errors = errors }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   const token = await clerk()?.session?.getToken()
   if (token) headers.Authorization = `Bearer ${token}`

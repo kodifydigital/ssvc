@@ -76,3 +76,13 @@ create table if not exists notifications (
   created_at timestamptz not null default now()
 );
 create index if not exists notifications_user on notifications (user_id, id desc);
+
+create table if not exists push_subscriptions (
+  id bigserial primary key,
+  user_id int not null references users(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subscriptions_user on push_subscriptions (user_id);

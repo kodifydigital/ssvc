@@ -251,3 +251,19 @@ test('registration accepts real values and normalises the phone number', async (
   assert.equal(r.body.user.name, 'ALI BIN ABU')
   assert.equal(r.body.user.ic_number, '950505123451')
 })
+
+test('push subscriptions: stored per device, validated, and event creation works with or without VAPID keys', async () => {
+  await signUp('ann', 7)
+  assert.equal((await api('POST', '/push/subscribe', { subscription: { endpoint: 'http://insecure', keys: {} } }, 'ann')).status, 422)
+  const sub = { endpoint: 'https://push.example/abc', keys: { p256dh: 'k', auth: 'a' } }
+  assert.equal((await api('POST', '/push/subscribe', { subscription: sub }, 'ann')).status, 200)
+  assert.equal((await api('POST', '/push/subscribe', { subscription: sub }, 'ann')).status, 200) // same device again: no duplicate
+  const rows = await query('select user_id from push_subscriptions')
+  assert.equal(rows.length, 1)
+  assert.equal((await api('POST', '/push/subscribe', { subscription: sub }, 'nobody')).status, 401)
+  assert.equal((await api('GET', '/push/key', undefined, 'ann')).body.key, null) // no keys configured in tests
+  const e = await api('POST', '/admin/events', { title: 'Push test', venue: 'Hall', starts_at: future(5), capacity: 5, fee: 0 }, 'admin')
+  assert.equal(e.status, 201)
+  assert.equal((await api('POST', '/push/unsubscribe', { endpoint: sub.endpoint }, 'ann')).status, 200)
+  assert.equal((await query('select 1 from push_subscriptions')).length, 0)
+})

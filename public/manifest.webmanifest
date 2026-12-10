@@ -1,0 +1,10 @@
+{
+  "name": "Shrimp Spikers Volleyball Club",
+  "short_name": "SSVC",
+  "start_url": "/events",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0c0506",
+  "theme_color": "#0c0506",
+  "icons": [{ "src": "/logo.jpg", "sizes": "any", "type": "image/jpeg", "purpose": "any" }]
+}

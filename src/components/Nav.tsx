@@ -4,11 +4,14 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useAuth } from '@clerk/react'
 import { markNotificationsRead, notifications, type Notice } from '../lib/api'
 import { timeAgo } from '../lib/format'
+import { usePush } from '../lib/push'
+import { Spinner } from './Loading'
 
 function Bell() {
   const { pathname } = useLocation()
   const [data, setData] = useState<{ unread: number; items: Notice[] }>({ unread: 0, items: [] })
   const [open, setOpen] = useState(false)
+  const push = usePush()
 
   const load = useCallback(() => { notifications().then(setData).catch(() => undefined) }, [])
   useEffect(() => { load() }, [load, pathname])
@@ -34,6 +37,20 @@ function Bell() {
         {open && (
           <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="absolute right-0 top-12 z-50 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-3xl bg-court-2 shadow-2xl ring-1 ring-white/15">
             <div className="border-b border-white/10 px-5 py-3 font-display text-2xl">NOTIFICATIONS</div>
+            {push.state !== 'unsupported' && (
+              <div className="border-b border-white/10 bg-white/[.04] px-5 py-3 text-sm">
+                {push.state === 'on' ? (
+                  <div className="flex items-center justify-between gap-3"><span className="text-emerald-300">Phone alerts are on</span><button onClick={push.disable} disabled={push.busy} className="text-xs text-white/50 hover:underline">Turn off</button></div>
+                ) : push.state === 'needs-install' ? (
+                  <p className="text-white/70">To get phone alerts on iPhone: tap Share, then <b>Add to Home Screen</b>, and open SSVC from there.</p>
+                ) : push.state === 'blocked' ? (
+                  <p className="text-white/70">Alerts are blocked. Allow notifications for this site in your browser settings.</p>
+                ) : (
+                  <button onClick={push.enable} disabled={push.busy} className="btn-fire flex w-full items-center justify-center gap-2 rounded-full py-2 font-bold disabled:opacity-60">{push.busy && <Spinner size={16} />}Get alerts on this device</button>
+                )}
+                {push.error && <p role="alert" className="mt-2 text-xs text-spike">{push.error}</p>}
+              </div>
+            )}
             <div className="max-h-96 overflow-y-auto">
               {data.items.length === 0 && <p className="px-5 py-8 text-center text-sm text-white/60">Nothing yet.</p>}
               {data.items.map(n => (

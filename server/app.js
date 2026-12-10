@@ -2,6 +2,7 @@
 import { query, tx, ensureSchema, HttpError } from './db.js'
 import { currentUser, requireUser, requireAdmin } from './auth.js'
 import * as ev from './events.js'
+import { publicKey, pushToMembers } from './push.js'
 import { icProblem, nameProblem, normalizePhone, phoneProblem, textProblem, birthdayProblem } from './validate.js'
 import { addMonths, dayOf, deadlineFor, fmtWhen, parseClubTime, today } from './time.js'
 
@@ -296,6 +297,7 @@ async function adminCreateEvent(req) {
     `New event: ${e.title}`,
     `${e.title} at ${e.venue} on ${fmtWhen(e.starts_at)}. Fee: ${fee}. Only ${e.capacity} places. Open the SSVC app to say if you are joining. If you join, payment is due by ${fmtWhen(deadline)}, or your place goes to the waiting list.`,
     e.id])
+  await pushToMembers({ title: `New event: ${e.title}`, body: `${e.venue}, ${fmtWhen(e.starts_at)}. ${fee === 'free' ? 'Free' : fee}. Only ${e.capacity} places. Tap to join.` }).catch(() => undefined)
   return { status: 201, body: await presentAdminEvent(await eventWithCounts(e.id)) }
 }
 
@@ -360,6 +362,23 @@ async function readAll(req) {
   return { ok: true }
 }
 
+// ---- push subscriptions --------------------------------------------------------------------------------
+const pushKey = async () => ({ key: publicKey() })
+async function pushSubscribe(req) {
+  const u = await requireUser(req)
+  const s = req.body?.subscription
+  if (!s || typeof s.endpoint !== 'string' || !/^https:\/\//.test(s.endpoint) || s.endpoint.length > 1000 || !s.keys?.p256dh || !s.keys?.auth) fail({ subscription: 'Invalid push subscription.' })
+  // One device = one endpoint. If someone else signs in on this device, it now belongs to them.
+  await query(`insert into push_subscriptions (user_id,endpoint,p256dh,auth) values ($1,$2,$3,$4)
+    on conflict (endpoint) do update set user_id=excluded.user_id, p256dh=excluded.p256dh, auth=excluded.auth`, [u.id, s.endpoint, s.keys.p256dh, s.keys.auth])
+  return { ok: true }
+}
+async function pushUnsubscribe(req) {
+  const u = await requireUser(req)
+  await query('delete from push_subscriptions where user_id=$1 and endpoint=$2', [u.id, String(req.body?.endpoint ?? '')])
+  return { ok: true }
+}
+
 // ---- router ---------------------------------------------------------------------------------------------
 const routes = [
   ['GET', /^\/payment-settings$/, paymentSettings],
@@ -368,6 +387,9 @@ const routes = [
   ['POST', /^\/payments$/, submitMembershipPayment],
   ['GET', /^\/notifications$/, notifications],
   ['POST', /^\/notifications\/read$/, readAll],
+  ['GET', /^\/push\/key$/, pushKey],
+  ['POST', /^\/push\/subscribe$/, pushSubscribe],
+  ['POST', /^\/push\/unsubscribe$/, pushUnsubscribe],
   ['GET', /^\/events$/, memberEvents],
   ['POST', /^\/events\/(\d+)\/join$/, eventAction(ev.join)],
   ['POST', /^\/events\/(\d+)\/leave$/, eventAction(ev.leave)],
