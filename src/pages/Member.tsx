@@ -62,6 +62,7 @@ export function StatusPage() {
 
   return (
     <Shell title={`HI, ${user.name.split(' ')[0].toUpperCase()}`} sub={msg[user.status]}>
+      {user.member_no && <p className="mb-5 inline-block rounded-full bg-gold/15 px-4 py-1.5 font-mono text-sm font-bold tracking-widest text-gold ring-1 ring-gold/40">MEMBER NO. {user.member_no}</p>}
       {user.status !== 'expired' && (
         <ol className="mb-8 space-y-4">
           {STEPS.map((label, i) => {
@@ -80,6 +81,7 @@ export function StatusPage() {
           <img src="/logo.jpg" alt="" className="float-right ml-3 h-16 w-16 rounded-xl" />
           <div className="font-display text-3xl">SSVC MEMBER CARD</div>
           <div className="text-lg font-bold">{user.name}</div>
+          {user.member_no && <div className="font-mono text-sm font-bold tracking-widest">{user.member_no}</div>}
           <div className="text-sm opacity-80">{user.status === 'active' ? 'Valid until' : 'Expired on'} {fmtDate(user.membership_ends_at)}{user.status === 'active' && daysLeft !== null && daysLeft <= 30 ? ` (${daysLeft} day${daysLeft === 1 ? '' : 's'} left)` : ''}</div>
         </div>
       )}

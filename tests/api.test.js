@@ -31,7 +31,7 @@ before(async () => {
 })
 beforeEach(async () => {
   await handle({ method: 'GET', path: '/payment-settings' }) // ensures schema
-  await lite.exec('truncate users, payments, settings, events, event_registrations, notifications restart identity cascade')
+  await lite.exec('truncate users, payments, settings, events, event_registrations, notifications restart identity cascade; alter sequence member_no_seq restart with 1')
 })
 
 // Valid Malaysian IC for a man born 5 May 1995 in Selangor (12): last digit odd = male.
@@ -307,4 +307,21 @@ test('payment reminder: sent once, only to unpaid holders within 24h of the dead
   const kinds = async w => (await api('GET', '/notifications', undefined, w)).body.items.map(i => i.kind)
   assert.ok((await kinds('ann')).includes('payment_reminder'))
   assert.ok(!(await kinds('cat')).includes('payment_reminder'))
+})
+
+test('membership numbers: SSVC0001 upwards in order, backfilled for existing members, searchable', async () => {
+  const a = await signUp('ann', 1), b = await signUp('bob', 2)
+  assert.equal(a.member_no, 'SSVC0001'); assert.equal(b.member_no, 'SSVC0002')
+  assert.equal((await api('GET', '/me', undefined, 'ann')).body.user.member_no, 'SSVC0001')
+  const found = (await api('GET', '/admin/members?q=ssvc0002', undefined, 'admin')).body.data
+  assert.deepEqual(found.map(m => m.member_no), ['SSVC0002'])
+  // Existing members without a number get one, continuing after the highest.
+  await query('update users set member_no = null where id = $1', [a.id])
+  const { readFileSync } = await import('node:fs')
+  const sql = readFileSync(new URL('../sql/schema.sql', import.meta.url), 'utf8')
+  for (const s of sql.split(/;\s*\n/).map(x => x.trim()).filter(x => /^(update users u set member_no|select setval)/.test(x))) await query(s)
+  const nums = (await query(`select member_no from users where role='member' order by id`)).map(r => r.member_no)
+  assert.deepEqual(nums, [3, 2])
+  const c = await signUp('cat', 3)
+  assert.equal(c.member_no, 'SSVC0004')
 })

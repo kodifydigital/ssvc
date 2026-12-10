@@ -36,7 +36,7 @@ export async function membershipPrice() {
 async function presentUser(u) {
   const p = await first('select * from payments where user_id=$1 order by id desc limit 1', [u.id])
   return {
-    id: u.id, name: u.name, email: u.email, phone: u.phone, gender: u.gender, birthday: u.birthday, role: u.role,
+    id: u.id, member_no: u.member_no ? 'SSVC' + String(u.member_no).padStart(4, '0') : null, name: u.name, email: u.email, phone: u.phone, gender: u.gender, birthday: u.birthday, role: u.role,
     plan: u.plan, status: effectiveStatus(u), ic_number: u.ic_number, has_played: u.has_played, positions: u.positions ?? [],
     played_tournament: u.played_tournament, other_club_experience: u.other_club_experience, join_reason: u.join_reason,
     ready_training: u.ready_training, ready_tournament: u.ready_tournament,
@@ -124,8 +124,8 @@ async function register(req) {
   if (await first('select 1 from users where email=$1', [id.email])) fail({ email: 'This email is already registered.' })
 
   const [u] = await query(`insert into users (clerk_id,name,email,phone,gender,birthday,plan,ic_number,has_played,positions,played_tournament,
-      other_club_experience,join_reason,ready_training,ready_tournament,agreed_rules)
-    values ($1,$2,$3,$4,$5,$6,'yearly',$7,$8,$9,$10,$11,$12,$13,$14,true) returning *`,
+      other_club_experience,join_reason,ready_training,ready_tournament,agreed_rules,member_no)
+    values ($1,$2,$3,$4,$5,$6,'yearly',$7,$8,$9,$10,$11,$12,$13,$14,true,nextval('member_no_seq')) returning *`,
   [id.clerkId, d.name.replace(/\s+/g, ' '), id.email, normalizePhone(d.phone), d.gender, d.birthday, ic, d.has_played, JSON.stringify(d.positions), d.played_tournament,
     d.other_club_experience, d.join_reason, d.ready_training, d.ready_tournament])
   return { status: 201, body: { user: await presentUser(u) } }
@@ -200,7 +200,7 @@ async function adminMembers(req) {
   if (status === 'active') where.push(`status='active' and membership_ends_at >= $1`)
   else if (status === 'expired') where.push(`status='active' and membership_ends_at < $1`)
   else if (['pending_payment', 'awaiting_approval', 'rejected'].includes(status)) { p.push(status); where.push(`status=$${p.length}`) }
-  if (q) { p.push(`%${String(q).toLowerCase()}%`); where.push(`(lower(name) like $${p.length} or lower(email) like $${p.length} or lower(coalesce(phone,'')) like $${p.length})`) }
+  if (q) { p.push(`%${String(q).toLowerCase()}%`); where.push(`(lower(name) like $${p.length} or lower(email) like $${p.length} or lower(coalesce(phone,'')) like $${p.length} or lower('SSVC' || lpad(coalesce(member_no, 0)::text, 4, '0')) like $${p.length})`) }
   const rows = await query(`select * from users where ${where.join(' and ')} order by id desc limit 200`, p)
   return { data: await Promise.all(rows.map(presentUser)) }
 }

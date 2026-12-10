@@ -146,7 +146,7 @@ export function AdminDashboard() {
       ) : (
         <div>
           <div className="mb-4 flex flex-wrap gap-3">
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, email or phone" className="input max-w-sm" />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, member no., email or phone" className="input max-w-sm" />
             <select value={filter} onChange={e => setFilter(e.target.value as Status | 'all')} className="input max-w-48">
               <option value="all">All statuses</option>
               {(Object.keys(LABEL) as Status[]).map(s => <option key={s} value={s}>{LABEL[s]}</option>)}
@@ -170,7 +170,7 @@ export function AdminDashboard() {
                     <td className="px-5 py-3.5">
                       <div className="flex items-center gap-3">
                         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-spike to-gold font-display text-xl text-white">{m.name.trim().charAt(0).toUpperCase()}</span>
-                        <div className="min-w-0"><div className="truncate font-bold">{m.name}</div><div className="truncate text-xs text-white/55">{m.email}</div></div>
+                        <div className="min-w-0"><div className="truncate font-bold">{m.name} {m.member_no && <span className="ml-1 rounded-full bg-gold/15 px-2 py-0.5 align-middle font-mono text-[11px] font-bold text-gold">{m.member_no}</span>}</div><div className="truncate text-xs text-white/55">{m.email}</div></div>
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-5 py-3.5 text-white/85">{m.phone}</td>
