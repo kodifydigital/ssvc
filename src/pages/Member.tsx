@@ -5,8 +5,9 @@ import { Shell } from './Auth'
 import PaymentPanel, { WhatsAppLinks, usePaymentSettings } from '../components/PaymentPanel'
 import { MEMBERSHIP, logout, submitPayment, useMe, type Status } from '../lib/api'
 import { fmtDate } from '../lib/format'
+import { PageLoading } from '../components/Loading'
 
-const Loading = () => <Shell title="LOADING" sub="One moment...">{null}</Shell>
+const Loading = () => <PageLoading text="Loading your membership..." />
 
 export function Pay() {
   const nav = useNavigate()

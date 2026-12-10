@@ -4,12 +4,15 @@ import { clerkAppearance } from '../lib/clerk'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import AdminEvents from './AdminEvents'
+import { LoadingBlock, PageLoading, Skeleton, Spinner } from '../components/Loading'
 import {
   adminApprove, adminMembers, adminReject, adminStats, logout, paymentSettings, saveSettings, useMe,
   type Member, type PaymentSettings, type Stats, type Status,
 } from '../lib/api'
 
 const LABEL: Record<Status, string> = { pending_payment: 'Unpaid', awaiting_approval: 'Needs review', active: 'Active', expired: 'Expired', rejected: 'Rejected' }
+const fmtIc = (ic?: string | null) => (ic && /^\d{12}$/.test(ic) ? `${ic.slice(0, 6)}-${ic.slice(6, 8)}-${ic.slice(8)}` : ic || '-')
+const fmtShort = (d?: string | null) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('en-MY', { day: 'numeric', month: 'short', year: 'numeric' }) : '-')
 const yn = (v: boolean | null | undefined, yes: string, no: string) => (v === null || v === undefined ? '-' : v ? yes : no)
 const COLOR: Record<Status, string> = {
   pending_payment: 'bg-white/10 text-white/70', awaiting_approval: 'bg-gold text-court', active: 'bg-emerald-400/20 text-emerald-300', expired: 'bg-white/10 text-white/50', rejected: 'bg-spike/20 text-spike',
@@ -17,7 +20,7 @@ const COLOR: Record<Status, string> = {
 
 export function AdminLogin() {
   const { user, signedIn, loaded } = useMe()
-  if (!loaded || (signedIn && user === undefined)) return null
+  if (!loaded || (signedIn && user === undefined)) return <PageLoading />
   if (user?.role === 'admin') return <Navigate to="/admin" />
   return (
     <div className="grid min-h-screen place-items-center px-5 py-10">
@@ -43,7 +46,9 @@ export function AdminDashboard() {
   const [filter, setFilter] = useState<Status | 'all'>('all')
   const [stats, setStats] = useState<Stats | null>(null)
   const [pending, setPending] = useState<Member[]>([])
-  const [list, setList] = useState<Member[]>([])
+  const [list, setList] = useState<Member[] | null>(null)
+  const [loadingList, setLoadingList] = useState(false)
+  const [summaryLoaded, setSummaryLoaded] = useState(false)
   const [err, setErr] = useState('')
   const [price, setPrice] = useState<number | null>(null)
   const [open, setOpen] = useState<number | null>(null)
@@ -53,19 +58,19 @@ export function AdminDashboard() {
     try {
       const [s, p] = await Promise.all([adminStats(), adminMembers('', 'awaiting_approval')])
       setStats(s); setPending(p)
-    } catch (x) { setErr((x as Error).message) }
+    } catch (x) { setErr((x as Error).message) } finally { setSummaryLoaded(true) }
   }, [])
 
   useEffect(() => { if (isAdmin) void loadSummary() }, [isAdmin, loadSummary])
   useEffect(() => { if (isAdmin) paymentSettings().then(c => setPrice(c.price)).catch(() => undefined) }, [isAdmin])
   useEffect(() => {
     if (!isAdmin || tab !== 'all') return
-    const t = setTimeout(() => { adminMembers(q, filter).then(setList).catch(x => setErr((x as Error).message)) }, 250)
+    const t = setTimeout(() => { setLoadingList(true); adminMembers(q, filter).then(setList).catch(x => setErr((x as Error).message)).finally(() => setLoadingList(false)) }, 250)
     return () => clearTimeout(t)
   }, [isAdmin, tab, q, filter, stats])
 
   if (user === null || (user && !isAdmin)) return <Navigate to="/admin/login" />
-  if (!user) return null
+  if (!user) return <PageLoading text="Opening the admin console..." />
 
   async function act(m: Member, kind: 'approve' | 'reject') {
     setErr('')
@@ -98,6 +103,7 @@ export function AdminDashboard() {
       {err && <p role="alert" className="mb-4 rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
 
       <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-5">
+        {!cards && Array.from({ length: 5 }, (_, i) => <div key={i} className="rounded-3xl bg-white/[.05] p-5 ring-1 ring-white/10"><Skeleton className="mb-3 h-12 w-20" /><Skeleton className="h-3 w-28" /></div>)}
         {cards?.map(([l, n, c], i) => (
           <motion.div key={l} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }} className="rounded-3xl border-t border-gold/40 bg-gradient-to-br from-white/[.07] to-spike/10 p-5 ring-1 ring-gold/15">
             <div className={`font-display text-6xl ${c}`}>{n}</div><div className="text-sm text-white/60">{l}</div>
@@ -113,7 +119,8 @@ export function AdminDashboard() {
 
       {tab === 'events' ? <AdminEvents onChanged={loadSummary} /> : tab === 'settings' ? <SettingsPanel onSaved={setPrice} /> : tab === 'review' ? (
         <div className="space-y-3">
-          {pending.length === 0 && <p className="rounded-3xl bg-gradient-to-br from-white/[.06] to-spike/10 p-10 text-center ring-1 ring-gold/15 text-white/60">All caught up. No payments waiting for review.</p>}
+          {!summaryLoaded && <LoadingBlock text="Loading payments..." />}
+          {summaryLoaded && pending.length === 0 && <p className="rounded-3xl bg-gradient-to-br from-white/[.06] to-spike/10 p-10 text-center ring-1 ring-gold/15 text-white/60">All caught up. No payments waiting for review.</p>}
           <AnimatePresence>
             {pending.map(m => (
               <motion.div key={m.id} layout exit={{ opacity: 0, x: 80 }} className="flex flex-wrap items-center gap-4 rounded-3xl border-t border-gold/40 bg-gradient-to-br from-white/[.07] to-spike/10 p-5 ring-1 ring-gold/15">
@@ -145,38 +152,61 @@ export function AdminDashboard() {
               {(Object.keys(LABEL) as Status[]).map(s => <option key={s} value={s}>{LABEL[s]}</option>)}
             </select>
           </div>
-          <div className="overflow-x-auto rounded-3xl ring-1 ring-white/10">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-white/10 text-xs uppercase tracking-widest text-white/60">
-                <tr>{['Name', 'Email', 'Phone', 'IC number', 'Gender', 'Birthday', 'Status', 'Valid until', ''].map(h => <th key={h} className="px-4 py-3">{h}</th>)}</tr>
+          <div className="overflow-hidden rounded-3xl border-t border-gold/30 bg-gradient-to-br from-white/[.06] to-spike/[.07] ring-1 ring-white/10">
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3 text-xs font-bold uppercase tracking-widest text-white/50">
+              <span>{list ? `${list.length} member${list.length === 1 ? '' : 's'}` : 'Members'}</span>
+              {loadingList && list && <Spinner size={16} className="text-gold" />}
+            </div>
+            {!list ? <LoadingBlock text="Loading members..." className="rounded-none bg-transparent ring-0" /> : (
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[56rem] text-left text-sm">
+              <thead className="text-[11px] uppercase tracking-widest text-white/45">
+                <tr>{['Member', 'Phone', 'IC number', 'Gender', 'Born', 'Status', 'Valid until', ''].map(h => <th key={h} className="whitespace-nowrap px-5 py-3 font-bold">{h}</th>)}</tr>
               </thead>
-              <tbody>
+              <tbody className={loadingList ? 'opacity-60 transition' : 'transition'}>
                 {list.map(m => (
                   <Fragment key={m.id}>
-                  <tr className="border-t border-white/10">
-                    <td className="px-4 py-3 font-semibold">{m.name}</td><td className="px-4 py-3">{m.email}</td><td className="px-4 py-3">{m.phone}</td><td className="px-4 py-3 font-mono">{m.ic_number ?? '-'}</td>
-                    <td className="px-4 py-3">{m.gender}</td><td className="px-4 py-3">{m.birthday}</td>
-                    <td className="px-4 py-3"><span className={`rounded-full px-3 py-1 text-xs font-bold ${COLOR[m.status]}`}>{LABEL[m.status]}</span></td>
-                    <td className="px-4 py-3">{m.membership_ends_at ?? '-'}</td>
-                    <td className="space-x-3 whitespace-nowrap px-4 py-3"><button onClick={() => setOpen(open === m.id ? null : m.id)} className="text-xs text-gold hover:underline">{open === m.id ? 'Hide' : 'Details'}</button>{m.status === 'active' ? <button onClick={() => act(m, 'reject')} className="text-xs text-spike hover:underline">Revoke</button> : <button onClick={() => act(m, 'approve')} className="text-xs font-bold text-emerald-300 hover:underline">Mark paid and approve</button>}</td>
+                  <tr className="border-t border-white/[.07] transition hover:bg-white/[.04]">
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-spike to-gold font-display text-xl text-white">{m.name.trim().charAt(0).toUpperCase()}</span>
+                        <div className="min-w-0"><div className="truncate font-bold">{m.name}</div><div className="truncate text-xs text-white/55">{m.email}</div></div>
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3.5 text-white/85">{m.phone}</td>
+                    <td className="whitespace-nowrap px-5 py-3.5 font-mono text-[13px] tracking-wide text-white/80">{fmtIc(m.ic_number)}</td>
+                    <td className="px-5 py-3.5"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${m.gender === 'Female' ? 'bg-pink-400/15 text-pink-200' : 'bg-sky/15 text-sky'}`}>{m.gender === 'Female' ? 'Female' : m.gender === 'Male' ? 'Male' : '-'}</span></td>
+                    <td className="whitespace-nowrap px-5 py-3.5 text-white/80">{fmtShort(m.birthday)}</td>
+                    <td className="px-5 py-3.5"><span className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ${COLOR[m.status]}`}>{LABEL[m.status]}</span></td>
+                    <td className="whitespace-nowrap px-5 py-3.5 text-white/80">{fmtShort(m.membership_ends_at)}</td>
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+                        <button onClick={() => setOpen(open === m.id ? null : m.id)} className="rounded-full border border-white/20 px-3.5 py-1.5 text-xs font-bold text-white/80 transition hover:bg-white/10">{open === m.id ? 'Hide' : 'Details'}</button>
+                        {m.status === 'active'
+                          ? <button onClick={() => act(m, 'reject')} className="rounded-full bg-spike/15 px-3.5 py-1.5 text-xs font-bold text-spike transition hover:bg-spike/25">Revoke</button>
+                          : <button onClick={() => act(m, 'approve')} className="rounded-full bg-emerald-400 px-3.5 py-1.5 text-xs font-bold text-court transition hover:scale-105">Approve</button>}
+                      </div>
+                    </td>
                   </tr>
                   {open === m.id && (
-                    <tr className="bg-white/[.03]"><td colSpan={9} className="px-4 py-4">
-                      <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+                    <tr className="bg-black/20"><td colSpan={8} className="px-5 py-5">
+                      <dl className="grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
                         {([
                           ['Played volleyball before', yn(m.has_played, 'Pernah', 'Tidak pernah')], ['Preferred positions', m.positions?.length ? m.positions.join(', ') : '-'],
                           ['Played in tournaments', yn(m.played_tournament, 'Pernah', 'Tidak pernah')], ['Other club / team experience', m.other_club_experience || '-'],
                           ['Reason for joining', m.join_reason || '-'], ['Ready for regular training', yn(m.ready_training, 'Ya', 'Tidak')],
                           ['Ready for tournaments for SSVC', yn(m.ready_tournament, 'Ya', 'Tidak')],
-                        ] as const).map(([k, v]) => <div key={k}><dt className="text-xs uppercase tracking-widest text-white/50">{k}</dt><dd>{v}</dd></div>)}
+                        ] as const).map(([k, v]) => <div key={k}><dt className="mb-0.5 text-[11px] font-bold uppercase tracking-widest text-gold/80">{k}</dt><dd className="text-white/90">{v}</dd></div>)}
                       </dl>
                     </td></tr>
                   )}
                   </Fragment>
                 ))}
-                {list.length === 0 && <tr><td colSpan={9} className="px-4 py-10 text-center text-white/50">No members found.</td></tr>}
+                {list.length === 0 && <tr><td colSpan={8} className="px-5 py-12 text-center text-white/50">No members found.</td></tr>}
               </tbody>
             </table>
+            </div>
+            )}
           </div>
         </div>
       )}
@@ -212,7 +242,7 @@ function SettingsPanel({ onSaved }: { onSaved: (price: number) => void }) {
     } catch (x) { setMsg({ ok: false, text: (x as Error).message }) } finally { setBusy(false) }
   }
 
-  if (!cfg) return <p className="text-white/60">{msg?.text ?? 'Loading...'}</p>
+  if (!cfg) return msg ? <p className="text-white/60">{msg.text}</p> : <LoadingBlock text="Loading settings..." />
   const shown = preview ?? cfg.qr_url
   return (
     <form onSubmit={submit} className="grid gap-8 rounded-3xl border-t border-gold/40 bg-gradient-to-br from-white/[.07] to-spike/10 p-6 ring-1 ring-gold/15 md:grid-cols-[18rem_1fr]">

@@ -5,6 +5,7 @@ import PaymentPanel, { WhatsAppLinks, usePaymentSettings } from '../components/P
 import { events, joinEvent, leaveEvent, payEvent, useMe, type EventItem } from '../lib/api'
 import type { PaymentSettings } from '../lib/api'
 import { fmtDateTime, fmtMoney } from '../lib/format'
+import { LoadingBlock } from '../components/Loading'
 
 function EventCard({ ev, cfg, onChange }: { ev: EventItem; cfg: PaymentSettings; onChange: (e: EventItem) => void }) {
   const [busy, setBusy] = useState(false)
@@ -120,7 +121,7 @@ export default function Events() {
         )}
 
         {err && <p role="alert" className="mb-4 rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
-        {user && !active ? null : !items || !cfg ? <p className="text-white/60">Loading events...</p> : items.length === 0 ? (
+        {user && !active ? null : !items || !cfg ? <LoadingBlock text="Loading events..." /> : items.length === 0 ? (
           <p className="rounded-3xl bg-white/5 p-12 text-center text-white/60">No upcoming events right now. You will get a notification when the club posts one.</p>
         ) : (
           <div className="space-y-6">{items.map(ev => <EventCard key={ev.id} ev={ev} cfg={cfg} onChange={u => setItems(list => (list ?? []).map(x => (x.id === u.id ? u : x)))} />)}</div>

@@ -6,6 +6,7 @@ import { motion } from 'framer-motion'
 import { ApiError, MEMBERSHIP, POSITIONS, register, useMe } from '../lib/api'
 import { usePaymentSettings } from '../components/PaymentPanel'
 import { fmtMoney } from '../lib/format'
+import { PageLoading } from '../components/Loading'
 import { birthdayProblem, formatIc, icBirthday, icGender, icProblem, nameProblem, phoneProblem, textProblem } from '../../server/validate.js'
 
 /** Small red message under a field. Renders nothing when there is no message. */
@@ -233,7 +234,7 @@ function ProfileForm() {
 
 export function Register() {
   const { user, signedIn, loaded } = useMe()
-  if (!loaded || (signedIn && user === undefined)) return null
+  if (!loaded || (signedIn && user === undefined)) return <PageLoading />
   if (user) return <Navigate to="/status" />
   if (signedIn) return <ProfileForm />
   return (
@@ -245,7 +246,7 @@ export function Register() {
 
 export function Login() {
   const { user, signedIn, loaded } = useMe()
-  if (!loaded || (signedIn && user === undefined)) return null
+  if (!loaded || (signedIn && user === undefined)) return <PageLoading />
   if (signedIn) return <Navigate to={user ? '/status' : '/register'} />
   return (
     <Shell title="WELCOME BACK" sub="Log in to see your membership.">

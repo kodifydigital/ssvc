@@ -4,6 +4,7 @@ import {
   type EventInput, type EventItem, type RegStatus, type Registration,
 } from '../lib/api'
 import { fmtDateTime, fmtMoney, toInputValue } from '../lib/format'
+import { LoadingBlock } from '../components/Loading'
 
 const LABEL: Record<RegStatus, string> = {
   reserved: 'Reserved, unpaid', payment_submitted: 'Needs review', confirmed: 'Confirmed', waitlisted: 'Waiting list', cancelled: 'Not joining',
@@ -62,7 +63,7 @@ function Participants({ ev, onChanged }: { ev: EventItem; onChanged: () => void 
     try { await adminRegAction(r.id, action, note); load(); onChanged() } catch (x) { setErr((x as Error).message) }
   }
 
-  if (!rows) return <p className="text-white/60">{err || 'Loading participants...'}</p>
+  if (!rows) return err ? <p className="text-white/60">{err}</p> : <LoadingBlock text="Loading participants..." />
   const shown = rows.filter(r => r.status !== 'cancelled' || r.refund_needed || r.refunded)
   const declined = rows.length - shown.length
   return (
@@ -127,7 +128,7 @@ export default function AdminEvents({ onChanged }: { onChanged: () => void }) {
         ? <EventForm onCancel={() => setForm(null)} onSaved={() => { setForm(null); setMsg('Event created. All registered members have been notified.'); refresh() }} />
         : <button onClick={() => { setForm('new'); setMsg('') }} className="btn-fire rounded-full px-7 py-3 font-bold transition hover:scale-105">+ Create event</button>}
 
-      {!list ? <p className="text-white/60">Loading events...</p> : list.length === 0 && <p className="rounded-3xl bg-gradient-to-br from-white/[.06] to-spike/10 p-10 text-center ring-1 ring-gold/15 text-white/60">No events yet.</p>}
+      {!list ? (err ? null : <LoadingBlock text="Loading events..." />) : list.length === 0 && <p className="rounded-3xl bg-gradient-to-br from-white/[.06] to-spike/10 p-10 text-center ring-1 ring-gold/15 text-white/60">No events yet.</p>}
 
       {list?.map(ev => {
         const past = new Date(ev.starts_at) < new Date()
