@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import Lenis from 'lenis'
 import Nav from './components/Nav'
+import PushPrompt from './components/PushPrompt'
 import ScrollBall from './components/ScrollBall'
 import Landing from './pages/Landing'
 import { Login, Register } from './pages/Auth'
@@ -20,6 +21,7 @@ export default function App() {
   return (
     <>
       {!pathname.startsWith('/admin') && <Nav />}
+      {!pathname.startsWith('/admin') && <PushPrompt />}
       {pathname === '/' && <ScrollBall />}
       <Routes>
         <Route path="/" element={<Landing />} />
