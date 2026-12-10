@@ -30,16 +30,16 @@ function Guide({ mode, onClose }: { mode: 'ios' | 'manual'; onClose: () => void 
 }
 
 /** "Add to Home Screen": one tap on Android/Chrome, a clear step-by-step guide elsewhere. Renders nothing when already installed or on a computer. */
-export default function InstallButton({ className = '', variant = 'outline' }: { className?: string; variant?: 'outline' | 'solid' | 'menu' }) {
+export default function InstallButton({ className = '', variant = 'outline', label = 'Add SSVC to your home screen' }: { className?: string; variant?: 'outline' | 'solid' | 'menu'; label?: string }) {
   const { mode, install } = useInstall()
   const [guide, setGuide] = useState(false)
   if (mode === 'none') return null
-  const style = variant === 'solid' ? 'btn-fire w-full justify-center rounded-full py-3 font-bold'
+  const style = variant === 'solid' ? 'btn-fire w-full justify-center rounded-full px-5 py-2.5 font-bold'
     : variant === 'menu' ? 'w-full rounded-xl px-3.5 py-2.5 text-left text-sm font-semibold text-gold hover:bg-white/10'
     : 'w-full justify-center rounded-full border border-gold/60 py-2.5 text-sm font-bold text-gold hover:bg-gold/10'
   return (
     <div className={className}>
-      <button type="button" onClick={() => (mode === 'prompt' ? void install() : setGuide(true))} className={`flex items-center gap-2 transition ${style}`}><Download />Add SSVC to your home screen</button>
+      <button type="button" onClick={() => (mode === 'prompt' ? void install() : setGuide(true))} className={`flex items-center gap-2 transition ${style}`}><Download />{label}</button>
       <AnimatePresence>{guide && (mode === 'ios' || mode === 'manual') && <Guide mode={mode} onClose={() => setGuide(false)} />}</AnimatePresence>
     </div>
   )
