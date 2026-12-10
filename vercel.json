@@ -7,6 +7,9 @@
     { "source": "/api/(.*)", "destination": "/api/[...path]" },
     { "source": "/((?!api/|assets/|.*\\..*).*)", "destination": "/index.html" }
   ],
-  "crons": [{ "path": "/api/cron", "schedule": "0 10 * * *" }],
+  "crons": [
+    { "path": "/api/cron", "schedule": "0 5 * * *" },
+    { "path": "/api/cron", "schedule": "0 10 * * *" }
+  ],
   "functions": { "api/[...path].js": { "maxDuration": 15, "includeFiles": "sql/**" } }
 }

@@ -292,3 +292,19 @@ test('approvals, rejections and waiting-list promotions notify the member', asyn
   await api('POST', `/events/${e.id}/leave`, undefined, 'bob')
   assert.ok((await kinds('cat')).includes('spot_open')) // promoted from the waiting list
 })
+
+test('payment reminder: sent once, only to unpaid holders within 24h of the deadline', async () => {
+  const { remindAll } = await import('../server/events.js')
+  await activate('ann', 1); await activate('bob', 2); await activate('cat', 3)
+  const e = await newEvent({ capacity: 5, fee: 10, starts_at: future(5) })
+  for (const w of ['ann', 'bob', 'cat']) await api('POST', `/events/${e.id}/join`, undefined, w)
+  assert.equal(await remindAll(), 0) // deadline is days away
+  await query(`update events set payment_deadline = now() + interval '3 hours' where id=$1`, [e.id])
+  await query(`update event_registrations set pay_by = now() + interval '3 hours'`)
+  await api('POST', `/events/${e.id}/pay`, undefined, 'cat') // cat already paid
+  assert.equal(await remindAll(), 2)
+  assert.equal(await remindAll(), 0) // never twice
+  const kinds = async w => (await api('GET', '/notifications', undefined, w)).body.items.map(i => i.kind)
+  assert.ok((await kinds('ann')).includes('payment_reminder'))
+  assert.ok(!(await kinds('cat')).includes('payment_reminder'))
+})

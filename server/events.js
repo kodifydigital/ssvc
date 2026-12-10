@@ -182,5 +182,25 @@ export async function syncAll() {
   const { query } = await import('./db.js')
   const open = await query(`select id from events where status='published' and starts_at > now()`)
   for (const e of open) await sync(e.id)
+  await remindAll().catch(() => undefined)
   return open.length
 }
+
+/** Reminds members who hold a place but have not paid, within 24 hours of the payment deadline. Each registration is reminded once. */
+export const remindAll = () => withOutbox(async () => {
+  const { query } = await import('./db.js')
+  // Claim first (atomic), so two overlapping runs never send the same reminder twice.
+  const due = await query(`update event_registrations r set reminded_at = now()
+    from events e
+    where e.id = r.event_id and e.status = 'published' and e.starts_at > now() and e.fee > 0
+      and r.status = 'reserved' and r.reminded_at is null
+      and r.pay_by = e.payment_deadline and r.pay_by > now() and r.pay_by <= now() + interval '24 hours'
+    returning r.user_id, r.event_id, r.pay_by, e.title, e.fee`)
+  for (const d of due) {
+    const title = `Pay soon to keep your place: ${d.title}`
+    const body = `Your place in "${d.title}" is held until ${fmtWhen(d.pay_by)}. Please pay RM${Number(d.fee).toFixed(2)} before then, or it goes to the waiting list.`
+    await query('insert into notifications (user_id,kind,title,body,event_id) values ($1,$2,$3,$4,$5)', [d.user_id, 'payment_reminder', title, body, d.event_id])
+    queuePush(d.user_id, { title, body, url: '/events' })
+  }
+  return due.length
+})
