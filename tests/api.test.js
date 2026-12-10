@@ -136,7 +136,7 @@ test('event creation: deadline is 5PM the day before, too-soon is rejected, memb
   const soon = await api('POST', '/admin/events', { title: 'x', venue: 'y', starts_at: future(0, 23), capacity: 5, fee: 5 }, 'admin')
   assert.equal(soon.status, 422)
   const n = (await api('GET', '/notifications', undefined, 'ann')).body
-  assert.equal(n.unread, 1); assert.match(n.items[0].title, /New event/)
+  assert.equal(n.unread, 2); assert.match(n.items[0].title, /New event/) // plus 'Membership approved'
   await api('POST', '/notifications/read', undefined, 'ann')
   assert.equal((await api('GET', '/notifications', undefined, 'ann')).body.unread, 0)
 })
@@ -266,4 +266,29 @@ test('push subscriptions: stored per device, validated, and event creation works
   assert.equal(e.status, 201)
   assert.equal((await api('POST', '/push/unsubscribe', { endpoint: sub.endpoint }, 'ann')).status, 200)
   assert.equal((await query('select 1 from push_subscriptions')).length, 0)
+})
+
+test('approvals, rejections and waiting-list promotions notify the member', async () => {
+  const kinds = async who => (await api('GET', '/notifications', undefined, who)).body.items.map(i => i.kind)
+  const ann = await signUp('ann', 1)
+  await api('POST', '/payments', undefined, 'ann')
+  await api('POST', `/admin/members/${ann.id}/reject`, { note: 'blurry' }, 'admin')
+  assert.ok((await kinds('ann')).includes('membership_rejected'))
+  await api('POST', `/admin/members/${ann.id}/approve`, undefined, 'admin')
+  assert.ok((await kinds('ann')).includes('membership_approved'))
+
+  await activate('bob', 2); await activate('cat', 3)
+  const e = await newEvent({ capacity: 1, fee: 10 })
+  await api('POST', `/events/${e.id}/join`, undefined, 'bob')
+  await api('POST', `/events/${e.id}/join`, undefined, 'cat') // waiting list
+  await api('POST', `/events/${e.id}/pay`, undefined, 'bob')
+  const regs = (await api('GET', `/admin/events/${e.id}/registrations`, undefined, 'admin')).body
+  const bobReg = regs.find(r => r.member.email === 'bob@x.test')
+  await api('POST', `/admin/registrations/${bobReg.id}/reject`, { note: 'wrong amount' }, 'admin')
+  assert.ok((await kinds('bob')).includes('payment_rejected'))
+  await api('POST', `/events/${e.id}/pay`, undefined, 'bob')
+  await api('POST', `/admin/registrations/${bobReg.id}/approve`, undefined, 'admin')
+  assert.ok((await kinds('bob')).includes('payment_approved'))
+  await api('POST', `/events/${e.id}/leave`, undefined, 'bob')
+  assert.ok((await kinds('cat')).includes('spot_open')) // promoted from the waiting list
 })

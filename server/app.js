@@ -2,7 +2,7 @@
 import { query, tx, ensureSchema, HttpError } from './db.js'
 import { currentUser, requireUser, requireAdmin } from './auth.js'
 import * as ev from './events.js'
-import { publicKey, pushToMembers } from './push.js'
+import { publicKey, pushToMembers, queuePush, withOutbox } from './push.js'
 import { icProblem, nameProblem, normalizePhone, phoneProblem, textProblem, birthdayProblem } from './validate.js'
 import { addMonths, dayOf, deadlineFor, fmtWhen, parseClubTime, today } from './time.js'
 
@@ -215,15 +215,19 @@ async function adminApprove(req, id) {
   const admin = await requireAdmin(req)
   const m = await memberById(id)
   if (!['awaiting_approval', 'pending_payment', 'rejected', 'expired'].includes(effectiveStatus(m))) throw new HttpError(422, 'This member is already active.')
-  const out = await tx(async q => {
+  const price = await membershipPrice()
+  const out = await withOutbox(() => tx(async q => {
     // Receipts arrive on WhatsApp, so the admin can approve straight from the member list.
     let [open] = await q(`select * from payments where user_id=$1 and status='pending' order by id desc limit 1`, [m.id])
-    if (!open) [open] = await q(`insert into payments (user_id,plan,amount) values ($1,'yearly',$2) returning *`, [m.id, await membershipPrice()])
+    if (!open) [open] = await q(`insert into payments (user_id,plan,amount) values ($1,'yearly',$2) returning *`, [m.id, price])
     const start = dayOf(open.created_at) // the year runs from the day the member paid
     const [u] = await q(`update users set status='active', membership_starts_at=$2, membership_ends_at=$3 where id=$1 returning *`, [m.id, start, addMonths(start, 12)])
     await q(`update payments set status='approved', reviewed_by=$2, reviewed_at=now(), note=null where id=(select max(id) from payments where user_id=$1)`, [m.id, admin.id])
+    const title = 'Membership approved', body = `Welcome to SSVC! Your membership is active until ${fmtWhen(addMonths(start, 12)).split(',')[0]}. You can now join events.`
+    await q('insert into notifications (user_id,kind,title,body) values ($1,$2,$3,$4)', [m.id, 'membership_approved', title, body])
+    queuePush(m.id, { title, body, url: '/events' })
     return u
-  })
+  }))
   return { user: await presentUser(out) }
 }
 
@@ -232,11 +236,14 @@ async function adminReject(req, id) {
   const m = await memberById(id)
   if (!['awaiting_approval', 'active'].includes(m.status)) throw new HttpError(422, 'Nothing to reject.')
   const note = req.body?.note ? String(req.body.note).slice(0, 255) : null
-  const out = await tx(async q => {
+  const out = await withOutbox(() => tx(async q => {
     const [u] = await q(`update users set status='rejected', membership_starts_at=null, membership_ends_at=null where id=$1 returning *`, [m.id])
     await q(`update payments set status='rejected', reviewed_by=$2, reviewed_at=now(), note=$3 where id=(select max(id) from payments where user_id=$1)`, [m.id, admin.id, note])
+    const title = 'Membership payment not verified', body = `We could not verify your membership payment.${note ? ' Note: ' + note + '.' : ''} Please pay again and resubmit.`
+    await q('insert into notifications (user_id,kind,title,body) values ($1,$2,$3,$4)', [m.id, 'membership_rejected', title, body])
+    queuePush(m.id, { title, body, url: '/pay' })
     return u
-  })
+  }))
   return { user: await presentUser(out) }
 }
 

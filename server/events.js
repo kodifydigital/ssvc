@@ -3,7 +3,8 @@
 //  - A reserved member must pay by the deadline (5PM the day before). An admin then checks the payment.
 //  - Unpaid at the deadline: back of the waiting list, behind everyone who was waiting. The next person gets the place.
 //  - After the deadline a freed place is held for the next person for PROMOTION_WINDOW_HOURS.
-import { tx, HttpError } from './db.js'
+import { tx as rawTx, HttpError } from './db.js'
+import { queuePush, withOutbox } from './push.js'
 import { dayOf, deadlineFor, fmtWhen, PROMOTION_WINDOW_HOURS } from './time.js'
 
 export const HOLDING = ['reserved', 'payment_submitted', 'confirmed']
@@ -18,10 +19,13 @@ async function lock(q, id) {
   abort(!ev, 404, 'Event not found.')
   return ev
 }
+const tx = fn => withOutbox(() => rawTx(fn))
 const one = async (q, sql, p) => (await q(sql, p))[0]
 const holding = async (q, id) => (await one(q, `select count(*)::int n from event_registrations where event_id=$1 and status in ${HOLD_SQL}`, [id])).n
-const notice = (q, userId, kind, title, body, eventId) =>
-  q('insert into notifications (user_id,kind,title,body,event_id) values ($1,$2,$3,$4,$5)', [userId, kind, title, body, eventId])
+const notice = async (q, userId, kind, title, body, eventId) => {
+  await q('insert into notifications (user_id,kind,title,body,event_id) values ($1,$2,$3,$4,$5)', [userId, kind, title, body, eventId])
+  queuePush(userId, { title, body, url: '/events' })
+}
 
 export function payBy(ev, now = new Date()) {
   if (now < new Date(ev.payment_deadline)) return new Date(ev.payment_deadline)
@@ -128,6 +132,8 @@ export const approve = (regId, admin) => tx(async q => {
   abort(!reg, 404, 'Registration not found.')
   abort(reg.status !== 'payment_submitted', 422, 'There is no submitted payment to approve.')
   await q(`update event_registrations set status='confirmed', pay_by=null, note=null, reviewed_by=$2, reviewed_at=now() where id=$1`, [regId, admin.id])
+  const ev = await one(q, 'select title from events where id=$1', [reg.event_id])
+  await notice(q, reg.user_id, 'payment_approved', `Payment approved: ${ev.title}`, `Your payment for "${ev.title}" is confirmed. Your place is secured. See you there!`, reg.event_id)
 })
 
 /** Payment could not be verified: the member gets another chance to pay. */
@@ -137,6 +143,7 @@ export const reject = (regId, admin, note) => tx(async q => {
   abort(reg.status !== 'payment_submitted', 422, 'There is no submitted payment to reject.')
   const ev = await one(q, 'select * from events where id=$1', [reg.event_id])
   await q(`update event_registrations set status='reserved', pay_by=$2, note=$3, reviewed_by=$4, reviewed_at=now() where id=$1`, [regId, payBy(ev), note || null, admin.id])
+  await notice(q, reg.user_id, 'payment_rejected', `Payment not verified: ${ev.title}`, `We could not verify your payment for "${ev.title}".${note ? ' Note: ' + note + '.' : ''} Please pay again by ${fmtWhen(payBy(ev))} to keep your place.`, ev.id)
 })
 
 /** Admin removes a participant. */
