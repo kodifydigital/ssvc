@@ -80,3 +80,11 @@ select.input option { color: #140607; }
 .cl-formFieldErrorText { color: #ff9a90 !important; }
 .cl-alertText { color: #fff1d6 !important; }
 .cl-internal-b3fm6y, .cl-internal-1dauvpw { color: rgba(255, 241, 214, .6) !important; } /* "Secured by Clerk" */
+
+/* The page already has its own heading ("Welcome back" / "Join the team"), so hide Clerk's duplicate on the first screen only. */
+.cl-signIn-start .cl-header, .cl-signUp-start .cl-header { display: none !important; }
+
+/* Clerk clips its card (overflow hidden + rounded corners). With our transparent, padding-free card that chopped the edges of labels, fields and buttons. */
+.cl-cardBox { overflow: visible !important; border-radius: 0 !important; }
+.cl-card { overflow: visible !important; padding: 0 .25rem !important; }
+.cl-footer { margin-top: .5rem; }
