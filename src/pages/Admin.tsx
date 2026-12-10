@@ -4,6 +4,7 @@ import { clerkAppearance } from '../lib/clerk'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import AdminEvents from './AdminEvents'
+import AdminAdmins from './AdminAdmins'
 import Select from '../components/Select'
 import { LoadingBlock, PageLoading, Skeleton, Spinner } from '../components/Loading'
 import {
@@ -25,12 +26,12 @@ export function AdminLogin() {
   if (user?.role === 'admin') return <Navigate to="/admin" />
   return (
     <div className="grid min-h-screen place-items-center px-5 py-10">
-      <div className="w-full max-w-sm space-y-4 text-center">
+      <div className="admin-login w-full max-w-sm space-y-4 text-center">
         <img src="/logo.jpg" alt="SSVC logo" className="mx-auto h-20 w-20 rounded-2xl" />
         <h1 className="font-display text-5xl">ADMIN <span className="text-gold">CONSOLE</span></h1>
         {signedIn ? (
           <div className="space-y-4 rounded-2xl bg-spike/15 p-6 ring-1 ring-spike/40">
-            <p>This account is not an admin. Sign out and use the admin email.</p>
+            <p>This account is not an admin. Sign out and use your admin email. Admin accounts are added by the super admin.</p>
             <button onClick={() => void logout()} className="btn-fire w-full rounded-full py-3 font-bold">Sign out</button>
           </div>
         ) : <SignIn routing="hash" forceRedirectUrl="/admin" appearance={clerkAppearance} />}
@@ -42,7 +43,7 @@ export function AdminLogin() {
 export function AdminDashboard() {
   const nav = useNavigate()
   const { user } = useMe()
-  const [tab, setTab] = useState<'review' | 'all' | 'events' | 'settings'>('review')
+  const [tab, setTab] = useState<'review' | 'all' | 'events' | 'settings' | 'admins'>('review')
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Status | 'all'>('all')
   const [stats, setStats] = useState<Stats | null>(null)
@@ -101,13 +102,14 @@ export function AdminDashboard() {
     ['events', 'Events', 'M8 3v3m8-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 0],
     ['settings', 'Payment settings', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z', 0],
   ] as const
-  const TITLE = { review: 'Payments to review', all: 'All members', events: 'Events', settings: 'Payment settings' }
+  const NAV = user.super ? [...TABS, ['admins', 'Admins', 'M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6l8-3zM9 12l2 2 4-4', 0] as const] : TABS
+  const TITLE = { review: 'Payments to review', all: 'All members', events: 'Events', settings: 'Payment settings', admins: 'Admins' }
 
   const sidebar = (
     <div className="flex h-full flex-col">
       <Link to="/" className="flex items-center gap-3 px-5 py-6"><img src="/logo.jpg" alt="" className="h-11 w-11 rounded-xl shadow-[0_0_24px_rgba(229,37,27,.5)]" /><span className="font-display text-2xl leading-6">ADMIN<br /><span className="text-gold">CONSOLE</span></span></Link>
       <nav className="flex-1 space-y-1.5 px-3" aria-label="Admin menu">
-        {TABS.map(([k, label, icon, badge]) => (
+        {NAV.map(([k, label, icon, badge]) => (
           <button key={k} onClick={() => { setTab(k); setMenu(false) }} aria-current={tab === k ? 'page' : undefined}
             className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${tab === k ? 'btn-fire text-white' : 'text-white/75 hover:bg-white/10'}`}>
             <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={icon} /></svg>
@@ -119,7 +121,7 @@ export function AdminDashboard() {
       <div className="m-3 space-y-3 rounded-2xl bg-white/[.06] p-4 ring-1 ring-white/10">
         <div className="flex items-center gap-3">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-spike to-gold font-display text-2xl text-white">{user.name.trim().charAt(0).toUpperCase()}</span>
-          <div className="min-w-0"><div className="truncate text-sm font-bold">{user.name}</div><div className="truncate text-xs text-white/55">{user.email}</div><div className="mt-0.5 text-[11px] font-bold uppercase tracking-widest text-gold">Admin</div></div>
+          <div className="min-w-0"><div className="truncate text-sm font-bold">{user.name}</div><div className="truncate text-xs text-white/55">{user.email}</div><div className="mt-0.5 text-[11px] font-bold uppercase tracking-widest text-gold">{user.super ? 'Super admin' : 'Admin'}</div></div>
         </div>
         <button onClick={async () => { await logout(); nav('/admin/login') }} className="flex w-full items-center justify-center gap-2 rounded-full border border-white/25 py-2.5 text-sm font-bold transition hover:bg-white/10">
           <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>Log out
@@ -161,7 +163,7 @@ export function AdminDashboard() {
         ))}
       </div>
 
-      {tab === 'events' ? <AdminEvents onChanged={loadSummary} /> : tab === 'settings' ? <SettingsPanel onSaved={setPrice} /> : tab === 'review' ? (
+      {tab === 'admins' && user.super ? <AdminAdmins /> : tab === 'events' ? <AdminEvents onChanged={loadSummary} /> : tab === 'settings' ? <SettingsPanel onSaved={setPrice} /> : tab === 'review' ? (
         <div className="space-y-3">
           {!summaryLoaded && <LoadingBlock text="Loading payments..." />}
           {summaryLoaded && pending.length === 0 && <p className="rounded-3xl bg-gradient-to-br from-white/[.06] to-spike/10 p-10 text-center ring-1 ring-gold/15 text-white/60">All caught up. No payments waiting for review.</p>}

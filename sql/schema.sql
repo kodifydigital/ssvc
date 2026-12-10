@@ -96,3 +96,9 @@ update users u set member_no = (select coalesce(max(member_no), 0) from users) +
   from (select id, row_number() over (order by id) rn from users where role = 'member' and status = 'active' and member_no is null) s
   where u.id = s.id;
 select setval('member_no_seq', (select coalesce(max(member_no), 0) from users) + 1, false);
+
+create table if not exists admins (
+  email text primary key,
+  added_by int references users(id) on delete set null,
+  created_at timestamptz not null default now()
+);

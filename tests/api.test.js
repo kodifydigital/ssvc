@@ -300,7 +300,7 @@ test('payment reminder: sent once, only to unpaid holders within 24h of the dead
   for (const w of ['ann', 'bob', 'cat']) await api('POST', `/events/${e.id}/join`, undefined, w)
   assert.equal(await remindAll(), 0) // deadline is days away
   await query(`update events set payment_deadline = now() + interval '3 hours' where id=$1`, [e.id])
-  await query(`update event_registrations set pay_by = now() + interval '3 hours'`)
+  await query('update event_registrations set pay_by = (select payment_deadline from events where id = $1)', [e.id])
   await api('POST', `/events/${e.id}/pay`, undefined, 'cat') // cat already paid
   assert.equal(await remindAll(), 2)
   assert.equal(await remindAll(), 0) // never twice
@@ -332,4 +332,24 @@ test('membership numbers: given on approval only, SSVC0001 upwards, kept on rene
   for (const x of sql.split(/;\s*\n/).map(x => x.trim()).filter(x => /^(update users u set member_no|select setval)/.test(x))) await query(x)
   const nums = Object.fromEntries((await query(`select id, member_no from users where role='member'`)).map(r => [r.id, r.member_no]))
   assert.equal(nums[b.id], 3); assert.equal(nums[c.id], null)
+})
+
+test('super admin manages admins: only they can add/remove, new admins gain and lose access', async () => {
+  const IDS_DAN = { clerkId: 'c_dan', email: 'dan@x.test', name: 'Dan' }
+  IDS.dan = IDS_DAN
+  assert.equal((await api('GET', '/admin/members', undefined, 'dan')).status, 403) // not an admin yet
+  assert.equal((await api('POST', '/admin/admins', { email: 'dan@x.test' }, 'dan')).status, 403)
+  assert.equal((await api('POST', '/admin/admins', { email: 'not-an-email' }, 'admin')).status, 422)
+  assert.equal((await api('POST', '/admin/admins', { email: ' Dan@X.test ' }, 'admin')).status, 201)
+  assert.equal((await api('GET', '/admin/members', undefined, 'dan')).status, 200) // signs in with that email: now admin
+  assert.equal((await api('GET', '/me', undefined, 'dan')).body.user.super, false)
+  assert.equal((await api('GET', '/me', undefined, 'admin')).body.user.super, true)
+  assert.equal((await api('GET', '/admin/admins', undefined, 'dan')).status, 403) // admins cannot manage admins
+  assert.equal((await api('POST', '/admin/admins', { email: 'x@y.test' }, 'dan')).status, 403)
+  const team = (await api('GET', '/admin/admins', undefined, 'admin')).body.data
+  assert.deepEqual(team.map(t => [t.email, t.super, t.joined]), [['admin@ssvc.test', true, true], ['dan@x.test', false, true]])
+  assert.equal((await api('POST', '/admin/admins/remove', { email: 'admin@ssvc.test' }, 'admin')).status, 422) // super admin is permanent
+  assert.equal((await api('POST', '/admin/admins/remove', { email: 'dan@x.test' }, 'admin')).status, 200)
+  assert.equal((await api('GET', '/admin/members', undefined, 'dan')).status, 403) // access gone at once
+  delete IDS.dan
 })

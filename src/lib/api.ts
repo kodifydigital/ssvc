@@ -5,7 +5,7 @@ import { useAuth } from '@clerk/react'
 export type Status = 'pending_payment' | 'awaiting_approval' | 'active' | 'expired' | 'rejected'
 
 export interface Member {
-  id: number; member_no: string | null; name: string; email: string; phone: string; gender: string; birthday: string
+  id: number; super?: boolean; member_no: string | null; name: string; email: string; phone: string; gender: string; birthday: string
   role: 'member' | 'admin'; plan: 'yearly' | null; status: Status
   membership_starts_at: string | null; membership_ends_at: string | null
   ic_number: string | null; has_played: boolean | null; positions: string[]; played_tournament: boolean | null
@@ -128,3 +128,8 @@ export const adminCancelEvent = (id: number) => call<EventItem>('POST', `/admin/
 export const adminRegistrations = (id: number) => call<Registration[]>('GET', `/admin/events/${id}/registrations`)
 export const adminRegAction = (id: number, action: 'approve' | 'reject' | 'remove' | 'refunded', note?: string) =>
   call<Registration>('POST', `/admin/registrations/${id}/${action}`, action === 'reject' ? { note } : undefined)
+
+export interface AdminPerson { email: string; super: boolean; name: string | null; joined: boolean; added_at: string | null }
+export const adminTeam = () => call<{ data: AdminPerson[] }>('GET', '/admin/admins').then(r => r.data)
+export const adminAdd = (email: string) => call<{ data: AdminPerson[] }>('POST', '/admin/admins', { email }).then(r => r.data)
+export const adminRemove = (email: string) => call<{ data: AdminPerson[] }>('POST', '/admin/admins/remove', { email }).then(r => r.data)

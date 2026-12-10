@@ -29,7 +29,7 @@ See `.env.example`. Set these in Vercel (Project Settings > Environment Variable
 | `VITE_CLERK_PUBLISHABLE_KEY` | Clerk > API keys (publishable key) |
 | `CLERK_SECRET_KEY` | Clerk > API keys (secret key) |
 | `DATABASE_URL` | Neon > Connection details (pooled connection string) |
-| `ADMIN_EMAILS` | Comma separated emails that are admins. They sign in on the normal Clerk form at `/admin/login`. |
+| `ADMIN_EMAILS` | Comma separated emails of the **super admins**. They log in at `/admin/login` and can add or remove other admins from the Admins page. |
 | `CRON_SECRET` | Any long random string |
 
 ## Deploy (Vercel + Neon + Clerk)
@@ -37,7 +37,7 @@ See `.env.example`. Set these in Vercel (Project Settings > Environment Variable
 1. **Neon**: create a project, copy the connection string.
 2. **Clerk**: create an application (email + password sign-in), copy both keys. Under Domains, add your production domain when you have one.
 3. **Vercel**: import the GitHub repo `kodifydigital/ssvc` (framework Vite is detected), add the five variables above, deploy.
-4. Open the site, go to `/admin/login`, sign up with an email listed in `ADMIN_EMAILS`, then set the price, QR and WhatsApp links in the admin console.
+4. Open the site, go to `/admin/login`, create an account (Join now) with an email listed in `ADMIN_EMAILS`, then log in there, then set the price, QR and WhatsApp links in the admin console.
 
 The tables are created automatically on the first request.
 

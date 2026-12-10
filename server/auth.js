@@ -1,5 +1,6 @@
 // Clerk sign-in. The browser sends the Clerk session token as a Bearer token; we verify it and map it to a row in `users`.
-// Admins are the Clerk e-mail addresses listed in the ADMIN_EMAILS env var (comma separated).
+// Super admins are the Clerk e-mail addresses in the ADMIN_EMAILS env var (comma separated). They can add and remove other admins
+// (table `admins`) from the admin console. Anyone whose email is in either list is an admin once they sign in.
 import { verifyToken, createClerkClient } from '@clerk/backend'
 import { query, HttpError } from './db.js'
 
@@ -26,6 +27,7 @@ let resolver = async req => {
 export const setIdentityResolver = fn => { resolver = fn }
 
 export const adminEmails = () => String(process.env.ADMIN_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean)
+export const isSuperEmail = email => adminEmails().includes(String(email || '').toLowerCase())
 
 /** Verified Clerk identity, or 401. Does not need a club profile yet (used while registering). */
 export async function identity(req) {
@@ -37,20 +39,30 @@ export async function identity(req) {
 /** The signed-in member's row. Admin e-mails get an admin row automatically. Returns null if no profile yet. */
 export async function currentUser(req) {
   const id = await identity(req)
-  const isAdmin = adminEmails().includes(id.email)
+  const isSuper = isSuperEmail(id.email)
+  const isAdmin = isSuper || !!(await query('select 1 from admins where email=$1', [id.email]))[0]
   let [u] = await query('select * from users where clerk_id=$1', [id.clerkId])
   if (!u && isAdmin) {
     ;[u] = await query(`insert into users (clerk_id,name,email,role,status) values ($1,$2,$3,'admin','active')
       on conflict (email) do update set clerk_id=excluded.clerk_id, role='admin' returning *`, [id.clerkId, id.name.toUpperCase(), id.email])
   }
   if (u && isAdmin && u.role !== 'admin') [u] = await query(`update users set role='admin' where id=$1 returning *`, [u.id])
-  if (u && !isAdmin && u.role === 'admin') [u] = await query(`update users set role='member' where id=$1 returning *`, [u.id]) // removed from ADMIN_EMAILS
-  return { user: u || null, identity: id }
+  if (u && !isAdmin && u.role === 'admin') {
+    // Admin access was removed. A pure admin row (no club profile) is deleted; a member who was also an admin goes back to being a member.
+    if (u.ic_number) [u] = await query(`update users set role='member' where id=$1 returning *`, [u.id])
+    else { await query('delete from users where id=$1', [u.id]); u = null }
+  }
+  return { user: u || null, identity: id, isSuper }
 }
 
 export async function requireUser(req) {
   const { user } = await currentUser(req)
   if (!user) throw new HttpError(403, 'Finish your club registration first.')
+  return user
+}
+export async function requireSuperAdmin(req) {
+  const user = await requireAdmin(req)
+  if (!isSuperEmail(user.email)) throw new HttpError(403, 'Only the super admin can do this.')
   return user
 }
 export async function requireAdmin(req) {

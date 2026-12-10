@@ -115,3 +115,6 @@ select.input option { background: #1a0b0c; color: #fff1d6; }
 }
 /* "Forgot password?" and similar links: gold instead of red on the dark panel. */
 .cl-formFieldAction, .cl-formFieldAction__password { color: #f6b92b !important; }
+
+/* Admin login: no "Sign up" link. Admins are added by the super admin. */
+.admin-login .cl-footerAction { display: none !important; }

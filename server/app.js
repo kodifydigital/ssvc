@@ -1,6 +1,6 @@
 // All API routes in one place. api/[...path].js (Vercel) calls handle(); tests call it directly.
 import { query, tx, ensureSchema, HttpError } from './db.js'
-import { currentUser, requireUser, requireAdmin } from './auth.js'
+import { currentUser, requireUser, requireAdmin, requireSuperAdmin, isSuperEmail, adminEmails } from './auth.js'
 import * as ev from './events.js'
 import { publicKey, pushToMembers, queuePush, withOutbox } from './push.js'
 import { icProblem, nameProblem, normalizePhone, phoneProblem, textProblem, birthdayProblem } from './validate.js'
@@ -36,7 +36,7 @@ export async function membershipPrice() {
 async function presentUser(u) {
   const p = await first('select * from payments where user_id=$1 order by id desc limit 1', [u.id])
   return {
-    id: u.id, member_no: u.member_no ? 'SSVC' + String(u.member_no).padStart(4, '0') : null, name: u.name, email: u.email, phone: u.phone, gender: u.gender, birthday: u.birthday, role: u.role,
+    id: u.id, super: u.role === 'admin' && isSuperEmail(u.email), member_no: u.member_no ? 'SSVC' + String(u.member_no).padStart(4, '0') : null, name: u.name, email: u.email, phone: u.phone, gender: u.gender, birthday: u.birthday, role: u.role,
     plan: u.plan, status: effectiveStatus(u), ic_number: u.ic_number, has_played: u.has_played, positions: u.positions ?? [],
     played_tournament: u.played_tournament, other_club_experience: u.other_club_experience, join_reason: u.join_reason,
     ready_training: u.ready_training, ready_tournament: u.ready_tournament,
@@ -369,6 +369,32 @@ async function readAll(req) {
   return { ok: true }
 }
 
+// ---- admins (super admin only) --------------------------------------------------------------------------
+async function adminTeam() {
+  const rows = await query(`select a.email, a.created_at, u.name, u.clerk_id from admins a left join users u on u.email = a.email order by a.created_at`)
+  const supers = await Promise.all(adminEmails().map(async email => ({ email, super: true, name: (await first('select name from users where email=$1', [email]))?.name ?? null, joined: !!(await first('select 1 from users where email=$1', [email])), added_at: null })))
+  return [...supers, ...rows.filter(r => !isSuperEmail(r.email)).map(r => ({ email: r.email, super: false, name: r.name ?? null, joined: !!r.clerk_id, added_at: iso(r.created_at) }))]
+}
+async function listAdmins(req) { await requireSuperAdmin(req); return { data: await adminTeam() } }
+async function addAdmin(req) {
+  const me = await requireSuperAdmin(req)
+  const email = String(req.body?.email ?? '').trim().toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) fail({ email: 'Enter a valid email address.' })
+  if (isSuperEmail(email)) fail({ email: 'This person is already a super admin.' })
+  await query('insert into admins (email, added_by) values ($1,$2) on conflict (email) do nothing', [email, me.id])
+  await query(`update users set role='admin' where email=$1`, [email]) // already signed up: promote right away
+  return { status: 201, body: { data: await adminTeam() } }
+}
+async function removeAdmin(req) {
+  await requireSuperAdmin(req)
+  const email = String(req.body?.email ?? '').trim().toLowerCase()
+  if (isSuperEmail(email)) fail({ email: 'A super admin cannot be removed here.' })
+  await query('delete from admins where email=$1', [email])
+  const u = await first('select * from users where email=$1', [email])
+  if (u?.role === 'admin') { if (u.ic_number) await query(`update users set role='member' where id=$1`, [u.id]); else await query('delete from users where id=$1', [u.id]) }
+  return { data: await adminTeam() }
+}
+
 // ---- push subscriptions --------------------------------------------------------------------------------
 const pushKey = async () => ({ key: publicKey() })
 async function pushSubscribe(req) {
@@ -394,6 +420,9 @@ const routes = [
   ['POST', /^\/payments$/, submitMembershipPayment],
   ['GET', /^\/notifications$/, notifications],
   ['POST', /^\/notifications\/read$/, readAll],
+  ['GET', /^\/admin\/admins$/, listAdmins],
+  ['POST', /^\/admin\/admins$/, addAdmin],
+  ['POST', /^\/admin\/admins\/remove$/, removeAdmin],
   ['GET', /^\/push\/key$/, pushKey],
   ['POST', /^\/push\/subscribe$/, pushSubscribe],
   ['POST', /^\/push\/unsubscribe$/, pushUnsubscribe],
