@@ -8,6 +8,7 @@ import Landing from './pages/Landing'
 import { Login, Register } from './pages/Auth'
 import { Pay, StatusPage } from './pages/Member'
 import Events from './pages/Events'
+import Profile from './pages/Profile'
 import { AdminDashboard, AdminLogin } from './pages/Admin'
 
 export default function App() {
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="/pay" element={<Pay />} />
         <Route path="/status" element={<StatusPage />} />
         <Route path="/events" element={<Events />} />
+        <Route path="/profile" element={<Profile />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminDashboard />} />
       </Routes>

@@ -7,6 +7,7 @@ import { timeAgo } from '../lib/format'
 import { usePush } from '../lib/push'
 import { Spinner } from './Loading'
 import InstallButton from './InstallButton'
+import ProfileMenu from './ProfileMenu'
 
 function Bell() {
   const { pathname } = useLocation()
@@ -82,8 +83,8 @@ export default function Nav() {
         </Link>
         <nav className="flex items-center text-sm font-semibold sm:gap-3">
           {loggedIn && <Link to="/events" className="px-2 py-2 text-white/80 hover:text-white sm:px-3">Events</Link>}
-          <Link to={loggedIn ? '/status' : '/login'} className="px-2 py-2 text-white/80 hover:text-white sm:px-3">{loggedIn ? <><span className="sm:hidden">Status</span><span className="hidden sm:inline">My status</span></> : 'Log in'}</Link>
-          {loggedIn ? <Bell /> : <Link to="/register" className="ml-1 rounded-full bg-gold px-4 py-2 text-court sm:px-5 transition hover:scale-105 hover:bg-white">Join now</Link>}
+          {!loggedIn && <Link to="/login" className="px-2 py-2 text-white/80 hover:text-white sm:px-3">Log in</Link>}
+          {loggedIn ? <div className="flex items-center gap-2 pl-1"><Bell /><ProfileMenu /></div> : <Link to="/register" className="ml-1 rounded-full bg-gold px-4 py-2 text-court sm:px-5 transition hover:scale-105 hover:bg-white">Join now</Link>}
         </nav>
       </div>
     </header>
