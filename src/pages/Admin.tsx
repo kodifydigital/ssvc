@@ -148,15 +148,15 @@ export function AdminDashboard() {
       </AnimatePresence>
 
     <main className="mx-auto max-w-6xl px-5 py-8">
-      <h1 className="mb-6 font-display text-5xl">{TITLE[tab].toUpperCase()}</h1>
+      <h1 className="mb-4 font-display text-4xl sm:mb-6 sm:text-5xl">{TITLE[tab].toUpperCase()}</h1>
 
       {err && <p role="alert" className="mb-4 rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
 
-      <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-5">
-        {!cards && Array.from({ length: 5 }, (_, i) => <div key={i} className="rounded-3xl bg-white/[.05] p-5 ring-1 ring-white/10"><Skeleton className="mb-3 h-12 w-20" /><Skeleton className="h-3 w-28" /></div>)}
+      <div className="-mx-5 mb-6 flex snap-x gap-3 overflow-x-auto px-5 pb-1 sm:mx-0 sm:mb-8 sm:grid sm:grid-cols-3 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
+        {!cards && Array.from({ length: 5 }, (_, i) => <div key={i} className="min-w-[8.5rem] shrink-0 rounded-3xl bg-white/[.05] p-4 ring-1 ring-white/10 sm:min-w-0 sm:p-5"><Skeleton className="mb-3 h-12 w-20" /><Skeleton className="h-3 w-28" /></div>)}
         {cards?.map(([l, n, c], i) => (
-          <motion.div key={l} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }} className="rounded-3xl border-t border-gold/40 bg-gradient-to-br from-white/[.07] to-spike/10 p-5 ring-1 ring-gold/15">
-            <div className={`font-display text-6xl ${c}`}>{n}</div><div className="text-sm text-white/60">{l}</div>
+          <motion.div key={l} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }} className="min-w-[8.5rem] shrink-0 snap-start rounded-3xl border-t border-gold/40 bg-gradient-to-br from-white/[.07] to-spike/10 p-4 ring-1 ring-gold/15 sm:min-w-0 sm:p-5">
+            <div className={`font-display text-4xl sm:text-6xl ${c}`}>{n}</div><div className="text-xs text-white/60 sm:text-sm">{l}</div>
           </motion.div>
         ))}
       </div>

@@ -131,13 +131,13 @@ export default function AdminEvents({ onChanged }: { onChanged: () => void }) {
       {msg && <p role="status" className="rounded-xl bg-emerald-400/20 px-4 py-2 text-sm text-emerald-300">{msg}</p>}
       {err && <p role="alert" className="rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-      <div role="tablist" className="flex max-w-full gap-1 overflow-x-auto rounded-full bg-white/[.06] p-1 ring-1 ring-white/10">
+      <div className="flex items-center gap-2 sm:gap-3">
+      <div role="tablist" className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto rounded-full bg-white/[.06] p-1 ring-1 ring-white/10 sm:flex-none sm:gap-1">
         {([['upcoming', 'Upcoming'], ['history', 'History'], ['cancelled', 'Cancelled']] as const).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={view === k} onClick={() => { setView(k); setOpen(null); setForm(null) }} className={`whitespace-nowrap rounded-full px-5 py-2 text-sm font-bold transition ${view === k ? 'bg-gold text-court' : 'text-white/70 hover:bg-white/10'}`}>{l}<span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${view === k ? 'bg-court/15' : 'bg-white/10'}`}>{list ? counts[k] : '-'}</span></button>
+          <button key={k} role="tab" aria-selected={view === k} onClick={() => { setView(k); setOpen(null); setForm(null) }} className={`flex-1 whitespace-nowrap rounded-full px-1.5 py-2 text-[13px] font-bold transition sm:flex-none sm:px-5 sm:text-sm ${view === k ? 'bg-gold text-court' : 'text-white/70 hover:bg-white/10'}`}>{l}<span className={`ml-1 rounded-full px-1.5 py-0.5 text-[11px] sm:ml-2 sm:px-2 sm:text-xs ${view === k ? 'bg-court/15' : 'bg-white/10'}`}>{list ? counts[k] : '-'}</span></button>
         ))}
       </div>
-      {form !== 'new' && <button onClick={() => { setForm('new'); setMsg('') }} className="btn-fire ml-auto rounded-full px-6 py-2.5 text-sm font-bold transition hover:scale-105">+ Create event</button>}
+      {form !== 'new' && <button onClick={() => { setForm('new'); setMsg('') }} aria-label="Create event" className="btn-fire ml-auto grid h-11 w-11 shrink-0 place-items-center rounded-full text-sm font-bold transition hover:scale-105 sm:h-auto sm:w-auto sm:px-6 sm:py-2.5"><span className="text-2xl leading-none sm:hidden">+</span><span className="hidden sm:inline">+ Create event</span></button>}
       </div>
 
       {form === 'new' && <EventForm onCancel={() => setForm(null)} onSaved={() => { setForm(null); setView('upcoming'); setMsg('Event created. All registered members have been notified.'); refresh() }} />}
