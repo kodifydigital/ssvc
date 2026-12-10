@@ -391,3 +391,19 @@ test('password rules: complexity, common/leaked-style passwords, and not built f
     'Aaaa1111!!x', 'Abcde12345!Q'] // repeats / sequences
   for (const b of bad) assert.equal(passwordCheck(b, who).ok, false, b)
 })
+
+test('admin members list records which admin approved each member', async () => {
+  const a = await signUp('ann', 1), b = await signUp('bob', 2)
+  await api('POST', '/admin/admins', { email: 'bob@x.test' }, 'admin') // bob is also an admin
+  await api('POST', '/payments', undefined, 'ann')
+  await api('POST', `/admin/members/${a.id}/approve`, undefined, 'bob')
+  const rows = (await api('GET', '/admin/members', undefined, 'admin')).body.data
+  const ann = rows.find(r => r.email === 'ann@x.test'), bob = rows.find(r => r.email === 'bob@x.test')
+  assert.equal(ann.approved_by.email, 'bob@x.test'); assert.ok(ann.approved_by.at)
+  assert.equal(bob.approved_by, null)
+  assert.equal((await api('GET', '/me', undefined, 'ann')).body.user.approved_by, undefined) // members never see it
+  await api('POST', `/admin/members/${a.id}/reject`, undefined, 'admin') // revoked: no longer "approved by"
+  assert.equal((await api('GET', '/admin/members', undefined, 'admin')).body.data.find(r => r.email === 'ann@x.test').approved_by, null)
+  await api('POST', `/admin/members/${a.id}/approve`, undefined, 'admin') // approved again, by the super admin this time
+  assert.equal((await api('GET', '/admin/members', undefined, 'admin')).body.data.find(r => r.email === 'ann@x.test').approved_by.email, 'admin@ssvc.test')
+})

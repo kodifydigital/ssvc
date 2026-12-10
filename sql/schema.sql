@@ -102,3 +102,13 @@ create table if not exists admins (
   added_by int references users(id) on delete set null,
   created_at timestamptz not null default now()
 );
+
+-- Who approved the membership (name kept as text so the record survives if that admin is later removed).
+alter table users add column if not exists approved_by int;
+alter table users add column if not exists approved_by_name text;
+alter table users add column if not exists approved_by_email text;
+alter table users add column if not exists approved_at timestamptz;
+update users u set approved_by = p.reviewed_by, approved_at = p.reviewed_at, approved_by_name = a.name, approved_by_email = a.email
+  from (select distinct on (user_id) user_id, reviewed_by, reviewed_at from payments where status = 'approved' and reviewed_by is not null order by user_id, id desc) p
+  join users a on a.id = p.reviewed_by
+  where u.id = p.user_id and u.status = 'active' and u.approved_by is null;

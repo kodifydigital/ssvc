@@ -223,7 +223,7 @@ export function AdminDashboard() {
                     <td className="whitespace-nowrap px-5 py-3.5 font-mono text-[13px] tracking-wide text-white/80">{fmtIc(m.ic_number)}</td>
                     <td className="px-5 py-3.5"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${m.gender === 'Female' ? 'bg-pink-400/15 text-pink-200' : 'bg-sky/15 text-sky'}`}>{m.gender === 'Female' ? 'Female' : m.gender === 'Male' ? 'Male' : '-'}</span></td>
                     <td className="whitespace-nowrap px-5 py-3.5 text-white/80">{fmtShort(m.birthday)}</td>
-                    <td className="px-5 py-3.5"><span className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ${COLOR[m.status]}`}>{LABEL[m.status]}</span></td>
+                    <td className="px-5 py-3.5"><span className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ${COLOR[m.status]}`}>{LABEL[m.status]}</span>{m.approved_by && <div className="mt-1 max-w-36 truncate text-[11px] text-white/50" title={`Approved by ${m.approved_by.name}`}>by {m.approved_by.name}</div>}</td>
                     <td className="whitespace-nowrap px-5 py-3.5 text-white/80">{fmtShort(m.membership_ends_at)}</td>
                     <td className="px-5 py-3.5">
                       <div className="flex items-center justify-end gap-2 whitespace-nowrap">
@@ -242,6 +242,7 @@ export function AdminDashboard() {
                           ['Played in tournaments', yn(m.played_tournament, 'Pernah', 'Tidak pernah')], ['Other club / team experience', m.other_club_experience || '-'],
                           ['Reason for joining', m.join_reason || '-'], ['Ready for regular training', yn(m.ready_training, 'Ya', 'Tidak')],
                           ['Ready for tournaments for SSVC', yn(m.ready_tournament, 'Ya', 'Tidak')],
+                          ['Membership approved by', m.approved_by ? `${m.approved_by.name} (${m.approved_by.email}), ${new Date(m.approved_by.at).toLocaleString('en-MY', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '-'],
                         ] as const).map(([k, v]) => <div key={k}><dt className="mb-0.5 text-[11px] font-bold uppercase tracking-widest text-gold/80">{k}</dt><dd className="text-white/90">{v}</dd></div>)}
                       </dl>
                     </td></tr>

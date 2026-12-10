@@ -210,7 +210,8 @@ async function adminMembers(req) {
   else if (['pending_payment', 'awaiting_approval', 'rejected'].includes(status)) { p.push(status); where.push(`status=$${p.length}`) }
   if (q) { p.push(`%${String(q).toLowerCase()}%`); where.push(`(lower(name) like $${p.length} or lower(email) like $${p.length} or lower(coalesce(phone,'')) like $${p.length} or lower('SSVC' || lpad(coalesce(member_no, 0)::text, 4, '0')) like $${p.length})`) }
   const rows = await query(`select * from users where ${where.join(' and ')} order by id desc limit 200`, p)
-  return { data: await Promise.all(rows.map(presentUser)) }
+  // Admin-only extra: who approved the membership, and when.
+  return { data: await Promise.all(rows.map(async r => ({ ...(await presentUser(r)), approved_by: r.approved_by_name ? { name: r.approved_by_name, email: r.approved_by_email, at: iso(r.approved_at) } : null }))) }
 }
 
 async function memberById(id) {
@@ -229,7 +230,7 @@ async function adminApprove(req, id) {
     let [open] = await q(`select * from payments where user_id=$1 and status='pending' order by id desc limit 1`, [m.id])
     if (!open) [open] = await q(`insert into payments (user_id,plan,amount) values ($1,'yearly',$2) returning *`, [m.id, price])
     const start = dayOf(open.created_at) // the year runs from the day the member paid
-    const [u] = await q(`update users set status='active', membership_starts_at=$2, membership_ends_at=$3, member_no=coalesce(member_no, nextval('member_no_seq')) where id=$1 returning *`, [m.id, start, addMonths(start, 12)])
+    const [u] = await q(`update users set status='active', membership_starts_at=$2, membership_ends_at=$3, member_no=coalesce(member_no, nextval('member_no_seq')), approved_by=$4, approved_by_name=$5, approved_by_email=$6, approved_at=now() where id=$1 returning *`, [m.id, start, addMonths(start, 12), admin.id, admin.name, admin.email])
     await q(`update payments set status='approved', reviewed_by=$2, reviewed_at=now(), note=null where id=(select max(id) from payments where user_id=$1)`, [m.id, admin.id])
     const title = 'Membership approved', body = `Welcome to SSVC! Your member number is SSVC${String(u.member_no).padStart(4, '0')}. Your membership is active until ${fmtWhen(addMonths(start, 12)).split(',')[0]}. You can now join events.`
     await q('insert into notifications (user_id,kind,title,body) values ($1,$2,$3,$4)', [m.id, 'membership_approved', title, body])
@@ -245,7 +246,7 @@ async function adminReject(req, id) {
   if (!['awaiting_approval', 'active'].includes(m.status)) throw new HttpError(422, 'Nothing to reject.')
   const note = req.body?.note ? String(req.body.note).slice(0, 255) : null
   const out = await withOutbox(() => tx(async q => {
-    const [u] = await q(`update users set status='rejected', membership_starts_at=null, membership_ends_at=null where id=$1 returning *`, [m.id])
+    const [u] = await q(`update users set status='rejected', membership_starts_at=null, membership_ends_at=null, approved_by=null, approved_by_name=null, approved_by_email=null, approved_at=null where id=$1 returning *`, [m.id])
     await q(`update payments set status='rejected', reviewed_by=$2, reviewed_at=now(), note=$3 where id=(select max(id) from payments where user_id=$1)`, [m.id, admin.id, note])
     const title = 'Membership payment not verified', body = `We could not verify your membership payment.${note ? ' Note: ' + note + '.' : ''} Please pay again and resubmit.`
     await q('insert into notifications (user_id,kind,title,body) values ($1,$2,$3,$4)', [m.id, 'membership_rejected', title, body])
