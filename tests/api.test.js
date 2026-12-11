@@ -31,7 +31,7 @@ before(async () => {
 })
 beforeEach(async () => {
   await handle({ method: 'GET', path: '/payment-settings' }) // ensures schema
-  await lite.exec('truncate users, payments, settings, events, event_registrations, notifications restart identity cascade; alter sequence member_no_seq restart with 1')
+  await lite.exec('truncate users, payments, settings, events, event_registrations, notifications, admin_log, announcements, admins restart identity cascade; alter sequence member_no_seq restart with 1')
 })
 
 // Valid Malaysian IC for a man born 5 May 1995 in Selangor (12): last digit odd = male.
@@ -488,4 +488,27 @@ test('announcements: admin only, validated, reaches the chosen members as notifi
   assert.deepEqual((await kinds('ann')).sort(), ['Active only', 'Hall closed']); assert.deepEqual(await kinds('bob'), ['Hall closed'])
   const list = (await api('GET', '/admin/announcements', undefined, 'admin')).body
   assert.equal(list.data.length, 2); assert.equal(list.data[0].title, 'Active only'); assert.equal(list.audience.all, 2); assert.equal(list.audience.active, 1)
+})
+
+test('activity log: records admin actions with who did them; super admin only; filterable', async () => {
+  const a = await signUp('ann', 1)
+  await api('POST', '/admin/admins', { email: 'bob@x.test' }, 'admin')
+  await api('POST', '/payments', undefined, 'ann')
+  await api('POST', `/admin/members/${a.id}/approve`, undefined, 'bob')
+  const e = await newEvent({ capacity: 3, fee: 10 })
+  await api('POST', '/admin/settings', { price: 60, note: 'Pay by Friday' }, 'admin')
+  await api('POST', '/admin/announcements', { title: 'Hello all', body: 'Welcome to the club.' }, 'admin')
+  await api('POST', `/admin/events/${e.id}/cancel`, undefined, 'bob')
+  assert.equal((await api('POST', `/admin/members/${a.id}/approve`, undefined, 'bob')).status, 422) // failed actions are not logged
+  assert.equal((await api('GET', '/admin/activity', undefined, 'bob')).status, 403) // regular admin cannot read it
+  assert.equal((await api('GET', '/admin/activity', undefined, 'ann')).status, 403)
+  const log = (await api('GET', '/admin/activity', undefined, 'admin')).body
+  assert.deepEqual(log.data.map(r => r.action).reverse(), ['Added an admin', 'Approved membership', 'Created event', 'Changed payment settings', 'Sent announcement', 'Cancelled event'])
+  const approve = log.data.find(r => r.action === 'Approved membership')
+  assert.equal(approve.email, 'bob@x.test'); assert.match(approve.target, /SSVC0001/)
+  assert.match(log.data.find(r => r.action === 'Changed payment settings').detail, /price RM60.00/)
+  assert.equal(log.data.find(r => r.action === 'Created event').email, 'admin@ssvc.test')
+  const only = (await api('GET', '/admin/activity?admin=bob@x.test', undefined, 'admin')).body
+  assert.deepEqual(only.data.map(r => r.action).reverse(), ['Approved membership', 'Cancelled event'])
+  assert.equal(log.admins.length, 2)
 })

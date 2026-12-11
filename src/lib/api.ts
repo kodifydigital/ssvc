@@ -150,3 +150,7 @@ export const adminReport = (year?: number) => call<Report>('GET', `/admin/report
 export interface Announcement { id: number; title: string; body: string; audience: 'all' | 'active'; sent_by: string | null; recipients: number; devices: number; created_at: string }
 export const adminAnnouncements = () => call<{ data: Announcement[]; audience: { all: number; active: number; with_push: number } }>('GET', '/admin/announcements')
 export const adminSendAnnouncement = (d: { title: string; body: string; audience: 'all' | 'active' }) => call<Announcement>('POST', '/admin/announcements', d)
+
+export interface ActivityItem { id: number; at: string; admin: string | null; email: string; action: string; target: string | null; detail: string | null }
+export const adminActivity = (p: { admin?: string; q?: string; before?: number }) =>
+  call<{ data: ActivityItem[]; more: boolean; admins: { email: string; name: string | null }[] }>('GET', `/admin/activity?${new URLSearchParams({ ...(p.admin && { admin: p.admin }), ...(p.q && { q: p.q }), ...(p.before && { before: String(p.before) }) })}`)

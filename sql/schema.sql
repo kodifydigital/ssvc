@@ -132,3 +132,16 @@ create table if not exists announcements (
   devices int not null default 0,
   created_at timestamptz not null default now()
 );
+
+-- Activity log: what each admin did. Names are copied in so the record survives if an admin is removed.
+create table if not exists admin_log (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  admin_id int,
+  admin_name text,
+  admin_email text not null,
+  action text not null,
+  target text,
+  detail text
+);
+create index if not exists admin_log_at_idx on admin_log (id desc);

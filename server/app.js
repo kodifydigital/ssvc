@@ -540,6 +540,7 @@ const routes = [
   ['GET', /^\/admin\/stats$/, adminStats],
   ['GET', /^\/admin\/reports$/, adminReport],
   ['GET', /^\/admin\/announcements$/, listAnnouncements],
+  ['GET', /^\/admin\/activity$/, activityLog],
   ['POST', /^\/admin\/announcements$/, sendAnnouncement],
   ['GET', /^\/admin\/members$/, adminMembers],
   ['POST', /^\/admin\/members\/(\d+)\/approve$/, adminApprove],
@@ -560,6 +561,56 @@ const routes = [
   })],
 ]
 
+// ---- activity log -----------------------------------------------------------------------------------------
+const memberLabel = async id => { const u = await first('select name, member_no from users where id=$1', [Number(id)]); return u ? `${u.name}${u.member_no ? ' (SSVC' + String(u.member_no).padStart(4, '0') + ')' : ''}` : `member #${id}` }
+const eventTitle = async id => (await first('select title from events where id=$1', [Number(id)]))?.title ?? `event #${id}`
+const regLabel = async id => { const r = await first('select u.name, e.title from event_registrations r join users u on u.id=r.user_id join events e on e.id=r.event_id where r.id=$1', [Number(id)]); return r ? `${r.name}: ${r.title}` : `registration #${id}` }
+const fmtRM = n => 'RM' + Number(n).toFixed(2)
+
+/** Every admin action worth keeping a record of: [method, path, describe(req, [ids], result) => { action, target, detail }]. */
+const AUDIT = [
+  ['POST', /^\/admin\/members\/(\d+)\/approve$/, async (r, [id]) => ({ action: 'Approved membership', target: await memberLabel(id) })],
+  ['POST', /^\/admin\/members\/(\d+)\/reject$/, async (r, [id]) => ({ action: 'Rejected / revoked membership', target: await memberLabel(id), detail: r.body?.note || null })],
+  ['POST', /^\/admin\/events$/, async (r, _ids, out) => ({ action: 'Created event', target: out.body.title, detail: `${out.body.capacity} places, ${out.body.fee > 0 ? fmtRM(out.body.fee) : 'free'}` })],
+  ['PUT', /^\/admin\/events\/(\d+)$/, async (r, [id]) => ({ action: 'Edited event', target: await eventTitle(id), detail: Object.keys(r.body || {}).join(', ') || null })],
+  ['POST', /^\/admin\/events\/(\d+)\/cancel$/, async (r, [id]) => ({ action: 'Cancelled event', target: await eventTitle(id) })],
+  ['POST', /^\/admin\/registrations\/(\d+)\/approve$/, async (r, [id]) => ({ action: 'Approved event payment', target: await regLabel(id) })],
+  ['POST', /^\/admin\/registrations\/(\d+)\/reject$/, async (r, [id]) => ({ action: 'Rejected event payment', target: await regLabel(id), detail: r.body?.note || null })],
+  ['POST', /^\/admin\/registrations\/(\d+)\/remove$/, async (r, [id]) => ({ action: 'Removed from event', target: await regLabel(id) })],
+  ['POST', /^\/admin\/registrations\/(\d+)\/refunded$/, async (r, [id]) => ({ action: 'Marked refund paid back', target: await regLabel(id) })],
+  ['POST', /^\/admin\/registrations\/(\d+)\/attendance$/, async (r, [id]) => ({ action: 'Marked attendance', target: await regLabel(id), detail: r.body?.attended === true ? 'Came' : r.body?.attended === false ? 'Absent' : 'Cleared' })],
+  ['POST', /^\/admin\/settings$/, async r => {
+    const b = r.body || {}, ch = Object.keys(b).filter(k => k !== 'qr' && k !== 'remove_qr' && b[k] !== undefined)
+    if (b.qr) ch.push('payment QR'); if (bool(b.remove_qr)) ch.push('removed QR')
+    return { action: 'Changed payment settings', detail: (b.price !== undefined && b.price !== '' ? `price ${fmtRM(num(b.price))}; ` : '') + ch.filter(k => k !== 'price').join(', ') }
+  }],
+  ['POST', /^\/admin\/announcements$/, async (r, _ids, out) => ({ action: 'Sent announcement', target: out.body.title, detail: `${out.body.audience === 'active' ? 'Active members' : 'All members'}, ${out.body.recipients} recipients` })],
+  ['POST', /^\/admin\/admins$/, async r => ({ action: 'Added an admin', target: String(r.body?.email ?? '').trim().toLowerCase() })],
+  ['POST', /^\/admin\/admins\/remove$/, async r => ({ action: 'Removed an admin', target: String(r.body?.email ?? '').trim().toLowerCase() })],
+]
+
+async function recordAudit(req, rule, ids, out) {
+  try {
+    const { user } = await currentUser(req)
+    if (!user) return
+    const d = await rule[2](req, ids, out)
+    await query('insert into admin_log (admin_id, admin_name, admin_email, action, target, detail) values ($1,$2,$3,$4,$5,$6)', [user.id, user.name, user.email, d.action, d.target ?? null, d.detail ? String(d.detail).slice(0, 300) : null])
+  } catch (e) { console.error('activity log failed', e) } // never let logging break the action itself
+}
+
+async function activityLog(req) {
+  await requireSuperAdmin(req)
+  const q = req.query || {}
+  const where = ['true'], p = []
+  const ph = () => '$' + p.length
+  if (q.admin) { p.push(String(q.admin).toLowerCase()); where.push(`lower(admin_email) = ${ph()}`) }
+  if (q.before && Number(q.before) > 0) { p.push(Number(q.before)); where.push(`id < ${ph()}`) }
+  if (q.q) { p.push(`%${String(q.q).toLowerCase()}%`); const n = ph(); where.push(`(lower(coalesce(target,'')) like ${n} or lower(action) like ${n} or lower(coalesce(detail,'')) like ${n})`) }
+  const rows = await query(`select * from admin_log where ${where.join(' and ')} order by id desc limit 51`, p)
+  const admins = await query('select admin_email email, max(admin_name) name from admin_log group by admin_email order by max(admin_name)')
+  return { data: rows.slice(0, 50).map(r => ({ id: Number(r.id), at: iso(r.at), admin: r.admin_name, email: r.admin_email, action: r.action, target: r.target, detail: r.detail })), more: rows.length > 50, admins }
+}
+
 /** req = { method, path ('/me'), headers, query, body }. Returns { status, body }. */
 export async function handle(req) {
   try {
@@ -571,7 +622,10 @@ export async function handle(req) {
       pathMatched = true
       if (method !== req.method) continue
       const out = await fn(req, ...m.slice(1))
-      return out && out.status && out.body ? out : { status: 200, body: out ?? {} }
+      const res = out && out.status && out.body ? out : { status: 200, body: out ?? {} }
+      const rule = AUDIT.find(a => a[0] === req.method && a[1].test(req.path))
+      if (rule && res.status < 400) await recordAudit(req, rule, m.slice(1), res)
+      return res
     }
     return pathMatched ? { status: 405, body: { message: 'Method not allowed.' } } : { status: 404, body: { message: 'Not found.' } }
   } catch (e) {
