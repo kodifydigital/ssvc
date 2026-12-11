@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { SignIn } from '@clerk/react'
 import { clerkAppearance } from '../lib/clerk'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
@@ -8,6 +8,7 @@ import AdminAdmins from './AdminAdmins'
 import AdminReports from './AdminReports'
 import AdminAnnouncements from './AdminAnnouncements'
 import AdminActivity from './AdminActivity'
+import { useAutoRefresh } from '../lib/useAutoRefresh'
 import LoginSwitch from '../components/LoginSwitch'
 import Select from '../components/Select'
 import { LoadingBlock, PageLoading, Skeleton, Spinner } from '../components/Loading'
@@ -62,20 +63,24 @@ export function AdminDashboard() {
   const [menu, setMenu] = useState(false)
   const isAdmin = !!user?.admin
 
-  const loadSummary = useCallback(async () => {
+  const loadSummary = useCallback(async (silent = false) => {
     try {
       const [s, p] = await Promise.all([adminStats(), adminMembers('', 'awaiting_approval')])
       setStats(s); setPending(p)
-    } catch (x) { setErr((x as Error).message) } finally { setSummaryLoaded(true) }
+    } catch (x) { if (!silent) setErr((x as Error).message) } finally { setSummaryLoaded(true) }
   }, [])
+  const listArgs = useRef({ q, filter })
+  listArgs.current = { q, filter }
+  const refreshList = useCallback(() => adminMembers(listArgs.current.q, listArgs.current.filter).then(setList).catch(() => undefined), [])
 
-  useEffect(() => { if (isAdmin) void loadSummary() }, [isAdmin, loadSummary])
+  useEffect(() => { if (isAdmin) void loadSummary(true) }, [isAdmin, loadSummary, tab]) // also reloads the counts whenever another menu item is opened
+  useAutoRefresh(() => { void loadSummary(true); if (tab === 'all') void refreshList() }, isAdmin)
   useEffect(() => { if (isAdmin) paymentSettings().then(c => setPrice(c.price)).catch(() => undefined) }, [isAdmin])
   useEffect(() => {
     if (!isAdmin || tab !== 'all') return
     const t = setTimeout(() => { setLoadingList(true); adminMembers(q, filter).then(setList).catch(x => setErr((x as Error).message)).finally(() => setLoadingList(false)) }, 250)
     return () => clearTimeout(t)
-  }, [isAdmin, tab, q, filter, stats])
+  }, [isAdmin, tab, q, filter])
 
   if (user === null || (user && !isAdmin)) return <Navigate to="/admin/login" />
   if (!user) return <PageLoading text="Opening the admin console..." />
@@ -92,7 +97,7 @@ export function AdminDashboard() {
         if (note === null) return
         await adminReject(m.id, note.trim() || undefined)
       }
-      await loadSummary()
+      await Promise.all([loadSummary(), tab === 'all' ? refreshList() : undefined])
     } catch (x) { setErr((x as Error).message) }
   }
 

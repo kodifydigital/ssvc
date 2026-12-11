@@ -5,6 +5,7 @@ import {
 } from '../lib/api'
 import { fmtDateTime, fmtMoney, toInputValue } from '../lib/format'
 import { LoadingBlock } from '../components/Loading'
+import { useAutoRefresh } from '../lib/useAutoRefresh'
 
 const LABEL: Record<RegStatus, string> = {
   reserved: 'Reserved, unpaid', payment_submitted: 'Needs review', confirmed: 'Confirmed', waitlisted: 'Waiting list', cancelled: 'Not joining',
@@ -54,6 +55,7 @@ function Participants({ ev, onChanged }: { ev: EventItem; onChanged: () => void 
   const [err, setErr] = useState('')
   const load = useCallback(() => { adminRegistrations(ev.id).then(setRows).catch(x => setErr((x as Error).message)) }, [ev.id])
   useEffect(load, [load])
+  useAutoRefresh(() => { adminRegistrations(ev.id).then(setRows).catch(() => undefined) })
 
   async function act(r: Registration, action: 'approve' | 'reject' | 'remove' | 'refunded') {
     setErr('')
@@ -128,6 +130,7 @@ export default function AdminEvents({ onChanged }: { onChanged: () => void }) {
   const [view, setView] = useState<'upcoming' | 'history' | 'cancelled'>('upcoming')
   const load = useCallback(() => { adminEvents().then(setList).catch(x => setErr((x as Error).message)) }, [])
   useEffect(load, [load])
+  useAutoRefresh(() => { adminEvents().then(setList).catch(() => undefined); onChanged() })
   const refresh = () => { load(); onChanged() }
 
   const bucket = (e: EventItem): 'upcoming' | 'history' | 'cancelled' => (e.status === 'cancelled' ? 'cancelled' : new Date(e.starts_at) < new Date() ? 'history' : 'upcoming')

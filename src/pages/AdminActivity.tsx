@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { adminActivity, type ActivityItem } from '../lib/api'
 import { LoadingBlock, Spinner } from '../components/Loading'
 import Select from '../components/Select'
+import { useAutoRefresh } from '../lib/useAutoRefresh'
 
 const when = (t: string) => new Date(t).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 const TONE = (a: string) => /^(Rejected|Removed|Cancelled)/.test(a) ? 'bg-spike/20 text-[#ff9a90]' : /^(Approved|Created|Added|Marked refund)/.test(a) ? 'bg-emerald-400/15 text-emerald-300' : 'bg-white/10 text-white/80'
@@ -26,6 +27,11 @@ export default function AdminActivity() {
     }, q ? 300 : 0)
     return () => { live = false; clearTimeout(t) }
   }, [admin, q])
+
+  useAutoRefresh(() => {
+    if (busy || (rows?.length ?? 0) > 50) return // do not disturb someone who has scrolled to older entries
+    adminActivity({ admin: admin === 'all' ? undefined : admin, q: q.trim() || undefined }).then(r => { setRows(r.data); setMore(r.more); setAdmins(r.admins) }).catch(() => undefined)
+  })
 
   async function loadMore() {
     if (!rows?.length) return

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { adminAdd, adminRemove, adminTeam, ApiError, type AdminPerson } from '../lib/api'
 import { LoadingBlock, Spinner } from '../components/Loading'
+import { useAutoRefresh } from '../lib/useAutoRefresh'
 
 /** Super admin only: add or remove the people who can use the admin console. */
 export default function AdminAdmins() {
@@ -10,6 +11,7 @@ export default function AdminAdmins() {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   useEffect(() => { adminTeam().then(setTeam).catch(x => setErr((x as Error).message)) }, [])
+  useAutoRefresh(() => { adminTeam().then(setTeam).catch(() => undefined) })
 
   async function add(e: FormEvent) {
     e.preventDefault()

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { adminReport, type Report } from '../lib/api'
 import { LoadingBlock } from '../components/Loading'
 import Select from '../components/Select'
+import { useAutoRefresh } from '../lib/useAutoRefresh'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const rm = (n: number) => `${n < 0 ? '-' : ''}RM ${Math.abs(n).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -16,6 +17,8 @@ export default function AdminReports() {
   const [err, setErr] = useState('')
   const [month, setMonth] = useState(0) // 0 = whole year
   useEffect(() => { setRep(null); setErr(''); adminReport(year).then(r => { setRep(r); setYear(r.year) }).catch(x => setErr((x as Error).message)) }, [year])
+
+  useAutoRefresh(() => { adminReport(year).then(setRep).catch(() => undefined) }, year !== undefined)
 
   const max = useMemo(() => Math.max(1, ...(rep?.months.map(m => m.membership + m.events) ?? [1])), [rep])
   const shown = useMemo(() => (rep?.transactions ?? []).filter(t => !month || t.month === month), [rep, month])
