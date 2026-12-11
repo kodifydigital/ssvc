@@ -146,3 +146,7 @@ export interface Report {
   refunds_owed: { amount: number; count: number }; awaiting_check: { amount: number; count: number }
 }
 export const adminReport = (year?: number) => call<Report>('GET', `/admin/reports${year ? `?year=${year}` : ''}`)
+
+export interface Announcement { id: number; title: string; body: string; audience: 'all' | 'active'; sent_by: string | null; recipients: number; devices: number; created_at: string }
+export const adminAnnouncements = () => call<{ data: Announcement[]; audience: { all: number; active: number; with_push: number } }>('GET', '/admin/announcements')
+export const adminSendAnnouncement = (d: { title: string; body: string; audience: 'all' | 'active' }) => call<Announcement>('POST', '/admin/announcements', d)

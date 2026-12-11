@@ -119,3 +119,16 @@ alter table event_registrations add column if not exists attended boolean;
 -- Renewal reminders: remember which membership end date each notice was sent for, so every notice goes out once.
 alter table users add column if not exists renewal_notice_for date;
 alter table users add column if not exists expired_notice_for date;
+
+-- Announcements an admin sent to members (also stored as a notification for each member).
+create table if not exists announcements (
+  id serial primary key,
+  title text not null,
+  body text not null,
+  audience text not null default 'all',
+  sent_by_name text,
+  sent_by_email text,
+  recipients int not null default 0,
+  devices int not null default 0,
+  created_at timestamptz not null default now()
+);

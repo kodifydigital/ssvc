@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import AdminEvents from './AdminEvents'
 import AdminAdmins from './AdminAdmins'
 import AdminReports from './AdminReports'
+import AdminAnnouncements from './AdminAnnouncements'
 import LoginSwitch from '../components/LoginSwitch'
 import Select from '../components/Select'
 import { LoadingBlock, PageLoading, Skeleton, Spinner } from '../components/Loading'
@@ -46,7 +47,7 @@ export function AdminLogin() {
 export function AdminDashboard() {
   const nav = useNavigate()
   const { user } = useMe()
-  const [tab, setTab] = useState<'review' | 'all' | 'events' | 'reports' | 'settings' | 'admins'>('review')
+  const [tab, setTab] = useState<'review' | 'all' | 'events' | 'announce' | 'reports' | 'settings' | 'admins'>('review')
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Status | 'all' | 'expiring'>('all')
   const [stats, setStats] = useState<Stats | null>(null)
@@ -103,11 +104,12 @@ export function AdminDashboard() {
     ['review', 'Payments to review', 'M3 10h18M7 15h2m4 0h4M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', pending.length],
     ['all', 'All members', 'M16 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM4 21a8 8 0 0 1 16 0', 0],
     ['events', 'Events', 'M8 3v3m8-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 0],
+    ['announce', 'Announcements', 'M4 13v-2a1 1 0 0 1 1-1h3l7-4v12l-7-4H5a1 1 0 0 1-1-1zM18 9a4 4 0 0 1 0 6', 0],
     ['reports', 'Reports', 'M4 20V10m6 10V4m6 16v-7m6 7H2', 0],
     ['settings', 'Payment settings', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z', 0],
   ] as const
   const NAV = user.super ? [...TABS, ['admins', 'Admins', 'M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6l8-3zM9 12l2 2 4-4', 0] as const] : TABS
-  const TITLE = { review: 'Payments to review', all: 'All members', events: 'Events', reports: 'Reports', settings: 'Payment settings', admins: 'Admins' }
+  const TITLE = { review: 'Payments to review', all: 'All members', events: 'Events', announce: 'Announcements', reports: 'Reports', settings: 'Payment settings', admins: 'Admins' }
 
   const sidebar = (
     <div className="flex h-full flex-col">
@@ -168,7 +170,7 @@ export function AdminDashboard() {
         ))}
       </div>
 
-      {tab === 'admins' && user.super ? <AdminAdmins /> : tab === 'events' ? <AdminEvents onChanged={loadSummary} /> : tab === 'reports' ? <AdminReports /> : tab === 'settings' ? <SettingsPanel onSaved={setPrice} /> : tab === 'review' ? (
+      {tab === 'admins' && user.super ? <AdminAdmins /> : tab === 'events' ? <AdminEvents onChanged={loadSummary} /> : tab === 'announce' ? <AdminAnnouncements /> : tab === 'reports' ? <AdminReports /> : tab === 'settings' ? <SettingsPanel onSaved={setPrice} /> : tab === 'review' ? (
         <div className="space-y-3">
           {!summaryLoaded && <LoadingBlock text="Loading payments..." />}
           {summaryLoaded && pending.length === 0 && <p className="rounded-3xl bg-gradient-to-br from-white/[.06] to-spike/10 p-10 text-center ring-1 ring-gold/15 text-white/60">All caught up. No payments waiting for review.</p>}

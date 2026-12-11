@@ -474,3 +474,18 @@ test('admin can list members whose membership ends within 30 days', async () => 
   const rows = (await api('GET', '/admin/members?status=expiring', undefined, 'admin')).body.data
   assert.deepEqual(rows.map(r => r.id), [a.id]); assert.ok(b.id)
 })
+
+test('announcements: admin only, validated, reaches the chosen members as notifications and is kept in history', async () => {
+  const a = await activate('ann', 1); const b = await signUp('bob', 2) // bob has not paid
+  assert.ok(a.id && b.id)
+  assert.equal((await api('POST', '/admin/announcements', { title: 'Hi', body: 'Training moved' }, 'ann')).status, 403)
+  assert.equal((await api('POST', '/admin/announcements', { title: 'x', body: '' }, 'admin')).status, 422)
+  const all = await api('POST', '/admin/announcements', { title: 'Hall closed', body: 'No training this Friday, the hall is closed.', audience: 'all' }, 'admin')
+  assert.equal(all.status, 201); assert.equal(all.body.recipients, 2)
+  const act = await api('POST', '/admin/announcements', { title: 'Active only', body: 'Tournament sign-ups are open.', audience: 'active' }, 'admin')
+  assert.equal(act.body.recipients, 1)
+  const kinds = async w => (await api('GET', '/notifications', undefined, w)).body.items.filter(i => i.kind === 'announcement').map(i => i.title)
+  assert.deepEqual((await kinds('ann')).sort(), ['Active only', 'Hall closed']); assert.deepEqual(await kinds('bob'), ['Hall closed'])
+  const list = (await api('GET', '/admin/announcements', undefined, 'admin')).body
+  assert.equal(list.data.length, 2); assert.equal(list.data[0].title, 'Active only'); assert.equal(list.audience.all, 2); assert.equal(list.audience.active, 1)
+})

@@ -36,6 +36,7 @@ async function send(userIds, { title, body, url = '/events' }) {
 }
 
 export const pushToMembers = payload => send(null, payload)
+export const pushToUsers = (userIds, payload) => send(userIds, payload)
 export const pushToUser = (userId, payload) => send([userId], payload)
 
 // Pushes queued while a database transaction runs. They are sent only after it commits, and dropped if it fails.

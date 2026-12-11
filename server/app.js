@@ -2,7 +2,7 @@
 import { query, tx, ensureSchema, HttpError } from './db.js'
 import { currentUser, requireUser, requireMember, requireAdmin, requireSuperAdmin, isSuperEmail, adminEmails } from './auth.js'
 import * as ev from './events.js'
-import { publicKey, pushToMembers, queuePush, withOutbox } from './push.js'
+import { publicKey, pushToMembers, pushToUsers, queuePush, withOutbox } from './push.js'
 import { icProblem, nameProblem, normalizePhone, phoneProblem, textProblem, birthdayProblem } from './validate.js'
 import { addMonths, dayOf, deadlineFor, fmtWhen, parseClubTime, today } from './time.js'
 
@@ -192,6 +192,37 @@ async function saveSettings(req) {
   if (b.qr) await putSetting('payment_qr', b.qr)
   else if (bool(b.remove_qr)) await putSetting('payment_qr', null)
   return paymentSettings()
+}
+
+// ---- admin: announcements ---------------------------------------------------------------------------------
+const presentAnnouncement = a => ({ id: a.id, title: a.title, body: a.body, audience: a.audience, sent_by: a.sent_by_name, recipients: a.recipients, devices: a.devices, created_at: iso(a.created_at) })
+
+async function listAnnouncements(req) {
+  await requireAdmin(req)
+  const rows = await query('select * from announcements order by id desc limit 50')
+  const [c] = await query(`select count(*)::int members, count(*) filter (where status = 'active' and membership_ends_at >= $1)::int active,
+    (select count(distinct s.user_id)::int from push_subscriptions s join users u on u.id = s.user_id where u.role = 'member') with_push from users where role = 'member'`, [today()])
+  return { data: rows.map(presentAnnouncement), audience: { all: c.members, active: c.active, with_push: c.with_push } }
+}
+
+async function sendAnnouncement(req) {
+  const admin = await requireAdmin(req)
+  const title = String(req.body?.title ?? '').trim(), body = String(req.body?.body ?? '').trim()
+  const audience = req.body?.audience === 'active' ? 'active' : 'all'
+  const errors = {}
+  if (title.length < 3 || title.length > 60) errors.title = 'Title must be 3 to 60 characters.'
+  if (body.length < 3 || body.length > 500) errors.body = 'Message must be 3 to 500 characters.'
+  if (Object.keys(errors).length) fail(errors)
+  const t = today()
+  const people = await query(audience === 'active'
+    ? `select id from users where role = 'member' and status = 'active' and membership_ends_at >= $1::date`
+    : `select id from users where role = 'member' and $1::date is not null`, [t])
+  const ids = people.map(p => p.id)
+  const [a] = await query('insert into announcements (title,body,audience,sent_by_name,sent_by_email,recipients) values ($1,$2,$3,$4,$5,$6) returning *', [title, body, audience, admin.name, admin.email, ids.length])
+  if (ids.length) await query(`insert into notifications (user_id,kind,title,body) select unnest($1::int[]), 'announcement', $2::text, $3::text`, [ids, title, body])
+  const r = ids.length ? await pushToUsers(ids, { title, body, url: '/status' }).catch(() => ({ sent: 0 })) : { sent: 0 }
+  const [u] = await query('update announcements set devices = $2 where id = $1 returning *', [a.id, r.sent])
+  return { status: 201, body: presentAnnouncement(u) }
 }
 
 // ---- admin: money report ----------------------------------------------------------------------------------
@@ -508,6 +539,8 @@ const routes = [
   ['POST', /^\/admin\/settings$/, saveSettings],
   ['GET', /^\/admin\/stats$/, adminStats],
   ['GET', /^\/admin\/reports$/, adminReport],
+  ['GET', /^\/admin\/announcements$/, listAnnouncements],
+  ['POST', /^\/admin\/announcements$/, sendAnnouncement],
   ['GET', /^\/admin\/members$/, adminMembers],
   ['POST', /^\/admin\/members\/(\d+)\/approve$/, adminApprove],
   ['POST', /^\/admin\/members\/(\d+)\/reject$/, adminReject],
