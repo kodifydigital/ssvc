@@ -7,7 +7,8 @@ import PasswordField from './PasswordField'
 
 /** Clerk's own message for an API error, if there is one. */
 const clerkMessage = (x: unknown) => {
-  const e = x as { errors?: { longMessage?: string; message?: string }[]; message?: string }
+  const e = x as { errors?: { code?: string; longMessage?: string; message?: string }[]; message?: string }
+  if (e?.errors?.[0]?.code === 'form_identifier_exists') return 'EXISTS'
   return e?.errors?.[0]?.longMessage || e?.errors?.[0]?.message || e?.message || 'Something went wrong. Please try again.'
 }
 
@@ -81,7 +82,9 @@ export default function PasswordSignUp() {
         {touched && !emailOk && <span role="alert" className="mt-1.5 block text-xs font-semibold text-[#ff9a90]">Enter a valid email address.</span>}
       </label>
       <PasswordField value={password} onChange={setPassword} who={{ email }} showErrors={touched} />
-      {err && <p role="alert" className="rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
+      {err === 'EXISTS' ? (
+        <p role="alert" className="rounded-xl bg-gold/15 px-4 py-3 text-sm text-white/90 ring-1 ring-gold/40">This email already has an SSVC account, so you do not need to sign up again. <Link to="/login" className="font-bold text-gold hover:underline">Log in</Link> and choose <b>Member</b> or <b>Admin</b>. Forgot the password? <Link to="/forgot-password" className="font-bold text-gold hover:underline">Reset it</Link>.</p>
+      ) : err && <p role="alert" className="rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
       <div id="clerk-captcha" />
       <button disabled={busy || !isLoaded} className="btn-fire flex w-full items-center justify-center gap-2 rounded-full py-3.5 font-bold disabled:opacity-60">{busy && <Spinner size={16} />}Continue</button>
       <p className="text-center text-sm text-white/65">Already have an account? <Link to="/login" className="font-bold text-gold hover:underline">Sign in</Link></p>
