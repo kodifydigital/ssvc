@@ -121,18 +121,18 @@ export function AdminDashboard() {
 
   const sidebar = (
     <div className="flex h-full flex-col">
-      <Link to="/" className="flex items-center gap-3 px-5 py-6"><img src="/logo.jpg" alt="" className="h-11 w-11 rounded-xl shadow-[0_0_24px_rgba(229,37,27,.5)]" /><span className="font-display text-2xl leading-6">ADMIN<br /><span className="text-gold">CONSOLE</span></span></Link>
-      <nav className="flex-1 space-y-1.5 px-3" aria-label="Admin menu">
+      <Link to="/" className="flex shrink-0 items-center gap-3 px-5 py-5"><img src="/logo.jpg" alt="" className="h-11 w-11 rounded-xl shadow-[0_0_24px_rgba(229,37,27,.5)]" /><span className="font-display text-2xl leading-6">ADMIN<br /><span className="text-gold">CONSOLE</span></span></Link>
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 pb-2" aria-label="Admin menu">
         {NAV.map(([k, label, icon, badge]) => (
           <button key={k} onClick={() => { setTab(k); setMenu(false) }} aria-current={tab === k ? 'page' : undefined}
-            className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${tab === k ? 'btn-fire text-white' : 'text-white/75 hover:bg-white/10'}`}>
+            className={`flex w-full items-center gap-3 rounded-2xl px-4 py-2.5 text-left text-sm font-bold transition [@media(min-height:760px)]:py-3 ${tab === k ? 'btn-fire text-white' : 'text-white/75 hover:bg-white/10'}`}>
             <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={icon} /></svg>
             <span className="flex-1">{label}</span>
             {badge > 0 && <span className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold ${tab === k ? 'bg-white/25' : 'bg-gold text-court'}`}>{badge}</span>}
           </button>
         ))}
       </nav>
-      <div className="m-3 space-y-3 rounded-2xl bg-white/[.06] p-4 ring-1 ring-white/10">
+      <div className="m-3 shrink-0 space-y-3 rounded-2xl bg-white/[.06] p-4 ring-1 ring-white/10">
         <div className="flex items-center gap-3">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-spike to-gold font-display text-2xl text-white">{user.name.trim().charAt(0).toUpperCase()}</span>
           <div className="min-w-0"><div className="truncate text-sm font-bold">{user.name}</div><div className="truncate text-xs text-white/55">{user.email}</div><div className="mt-0.5 text-[11px] font-bold uppercase tracking-widest text-gold">{user.super ? 'Super admin' : 'Admin'}</div></div>
