@@ -120,7 +120,7 @@ export const events = () => call<EventItem[]>('GET', '/events')
 export const joinEvent = (id: number) => call<EventItem>('POST', `/events/${id}/join`)
 export const leaveEvent = (id: number) => call<EventItem>('POST', `/events/${id}/leave`)
 export const payEvent = (id: number) => call<EventItem>('POST', `/events/${id}/pay`)
-export const notifications = () => call<{ unread: number; items: Notice[] }>('GET', '/notifications')
+export const notifications = (limit?: number) => call<{ unread: number; items: Notice[] }>('GET', `/notifications${limit ? `?limit=${limit}` : ''}`)
 export const markNotificationsRead = () => call('POST', '/notifications/read')
 
 export const adminEvents = () => call<EventItem[]>('GET', '/admin/events')

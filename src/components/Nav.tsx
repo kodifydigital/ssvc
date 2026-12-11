@@ -57,13 +57,14 @@ function Bell() {
             <div className="max-h-96 overflow-y-auto">
               {data.items.length === 0 && <p className="px-5 py-8 text-center text-sm text-white/60">Nothing yet.</p>}
               {data.items.map(n => (
-                <Link key={n.id} to="/events" onClick={() => setOpen(false)} className="block border-b border-white/5 px-5 py-3 transition hover:bg-white/5">
+                <Link key={n.id} to={n.kind === 'announcement' || n.kind.startsWith('renewal') ? '/notifications' : '/events'} onClick={() => setOpen(false)} className="block border-b border-white/5 px-5 py-3 transition hover:bg-white/5">
                   <div className="flex items-start justify-between gap-3"><span className="font-bold">{n.title}</span>{!n.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-gold" />}</div>
-                  <p className="mt-0.5 text-sm text-white/70">{n.body}</p>
+                  <p className="mt-0.5 line-clamp-3 text-sm text-white/70">{n.body}</p>{n.body.length > 120 && <span className="text-xs font-bold text-gold">Read more</span>}
                   <p className="mt-1 text-xs text-white/40">{timeAgo(n.created_at)}</p>
                 </Link>
               ))}
             </div>
+            <Link to="/notifications" onClick={() => setOpen(false)} className="block border-t border-white/10 px-5 py-3 text-center text-sm font-bold text-gold hover:bg-white/5">See all notifications</Link>
           </motion.div>
         )}
       </AnimatePresence>

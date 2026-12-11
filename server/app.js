@@ -220,7 +220,7 @@ async function sendAnnouncement(req) {
   const ids = people.map(p => p.id)
   const [a] = await query('insert into announcements (title,body,audience,sent_by_name,sent_by_email,recipients) values ($1,$2,$3,$4,$5,$6) returning *', [title, body, audience, admin.name, admin.email, ids.length])
   if (ids.length) await query(`insert into notifications (user_id,kind,title,body) select unnest($1::int[]), 'announcement', $2::text, $3::text`, [ids, title, body])
-  const r = ids.length ? await pushToUsers(ids, { title, body, url: '/status' }).catch(() => ({ sent: 0 })) : { sent: 0 }
+  const r = ids.length ? await pushToUsers(ids, { title, body, url: '/notifications' }).catch(() => ({ sent: 0 })) : { sent: 0 }
   const [u] = await query('update announcements set devices = $2 where id = $1 returning *', [a.id, r.sent])
   return { status: 201, body: presentAnnouncement(u) }
 }
@@ -463,7 +463,8 @@ const regAction = fn => async (req, id) => {
 // ---- notifications --------------------------------------------------------------------------------------
 async function notifications(req) {
   const u = await requireUser(req)
-  const items = await query('select * from notifications where user_id=$1 order by id desc limit 30', [u.id])
+  const limit = Math.min(Math.max(parseInt(req.query?.limit, 10) || 30, 1), 100)
+  const items = await query('select * from notifications where user_id=$1 order by id desc limit $2', [u.id, limit])
   const [{ n }] = await query('select count(*)::int n from notifications where user_id=$1 and read_at is null', [u.id])
   return {
     unread: n,
