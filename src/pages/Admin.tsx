@@ -254,7 +254,7 @@ export function AdminDashboard() {
                         {([
                           ['IC number', fmtIc(m.ic_number)], ['Date of birth', fmtShort(m.birthday)],
                           ['Phone', m.phone || '-'], ['Gender', m.gender === 'Male' ? 'Lelaki (Male)' : m.gender === 'Female' ? 'Perempuan (Female)' : '-'],
-                          ['Membership valid until', fmtShort(m.membership_ends_at)],
+                          ['Membership valid until', fmtShort(m.membership_ends_at)], ['Events attended', String(m.events_attended ?? 0)],
                           ['Played volleyball before', yn(m.has_played, 'Pernah', 'Tidak pernah')], ['Preferred positions', m.positions?.length ? m.positions.join(', ') : '-'],
                           ['Played in tournaments', yn(m.played_tournament, 'Pernah', 'Tidak pernah')], ['Other club / team experience', m.other_club_experience || '-'],
                           ['Reason for joining', m.join_reason || '-'], ['Ready for regular training', yn(m.ready_training, 'Ya', 'Tidak')],

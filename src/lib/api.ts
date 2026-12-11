@@ -6,6 +6,7 @@ export type Status = 'pending_payment' | 'awaiting_approval' | 'active' | 'expir
 
 export interface Member {
   approved_by?: { name: string; email: string; at: string } | null
+  events_attended?: number; attendance?: { attended: number; marked: number }
   id: number; admin?: boolean; super?: boolean; member_no: string | null; name: string; email: string; phone: string; gender: string; birthday: string
   role: 'member' | 'admin'; plan: 'yearly' | null; status: Status
   membership_starts_at: string | null; membership_ends_at: string | null
@@ -111,7 +112,7 @@ export interface Registration {
   id: number; status: RegStatus; amount: number
   member: { id: number; name: string; email: string; phone: string }
   reference: string | null; proof_url: string | null; pay_by: string | null; note: string | null
-  waitlist_position: number | null; lapsed: boolean; refund_needed: boolean; refunded: boolean
+  waitlist_position: number | null; lapsed: boolean; refund_needed: boolean; refunded: boolean; attended: boolean | null
 }
 export interface Notice { id: string; kind: string; title: string; body: string; event_id: number | null; read: boolean; created_at: string }
 
@@ -129,6 +130,8 @@ export const adminCancelEvent = (id: number) => call<EventItem>('POST', `/admin/
 export const adminRegistrations = (id: number) => call<Registration[]>('GET', `/admin/events/${id}/registrations`)
 export const adminRegAction = (id: number, action: 'approve' | 'reject' | 'remove' | 'refunded', note?: string) =>
   call<Registration>('POST', `/admin/registrations/${id}/${action}`, action === 'reject' ? { note } : undefined)
+
+export const adminAttendance = (id: number, attended: boolean | null) => call<Registration>('POST', `/admin/registrations/${id}/attendance`, { attended })
 
 export interface AdminPerson { email: string; super: boolean; name: string | null; joined: boolean; added_at: string | null }
 export const adminTeam = () => call<{ data: AdminPerson[] }>('GET', '/admin/admins').then(r => r.data)

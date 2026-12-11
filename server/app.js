@@ -78,7 +78,7 @@ function presentRegistration(r, waitIndex = -1) {
     member: { id: r.user_id, name: r.name, email: r.email, phone: r.phone },
     reference: r.reference, proof_url: null, pay_by: iso(r.pay_by), note: r.note,
     waitlist_position: r.status === 'waitlisted' && waitIndex >= 0 ? waitIndex + 1 : null,
-    lapsed: r.lapsed, refund_needed: r.refund_needed && !r.refunded_at, refunded: !!r.refunded_at,
+    lapsed: r.lapsed, refund_needed: r.refund_needed && !r.refunded_at, refunded: !!r.refunded_at, attended: r.attended ?? null,
   }
 }
 const regById = id => first(`select r.*, u.name, u.email, u.phone from event_registrations r join users u on u.id=r.user_id where r.id=$1`, [id])
@@ -86,7 +86,14 @@ const regById = id => first(`select r.*, u.name, u.email, u.phone from event_reg
 // ---- handlers ------------------------------------------------------------------------------------------
 async function me(req) {
   const { user, isAdmin, isSuper } = await currentUser(req)
-  return { user: user ? { ...(await presentUser(user)), admin: isAdmin, super: isSuper } : null }
+  if (!user) return { user: null }
+  let attendance
+  if (user.role === 'member') {
+    const [a] = await query(`select count(*) filter (where r.attended)::int attended, count(*) filter (where r.attended is not null)::int marked
+      from event_registrations r join events e on e.id = r.event_id where r.user_id = $1 and r.status = 'confirmed' and e.status = 'published'`, [user.id])
+    attendance = { attended: a.attended, marked: a.marked }
+  }
+  return { user: { ...(await presentUser(user)), admin: isAdmin, super: isSuper, ...(attendance && { attendance }) } }
 }
 
 async function register(req) {
@@ -255,9 +262,9 @@ async function adminMembers(req) {
   else if (status === 'expired') where.push(`status='active' and membership_ends_at < $1`)
   else if (['pending_payment', 'awaiting_approval', 'rejected'].includes(status)) { p.push(status); where.push(`status=$${p.length}`) }
   if (q) { p.push(`%${String(q).toLowerCase()}%`); where.push(`(lower(name) like $${p.length} or lower(email) like $${p.length} or lower(coalesce(phone,'')) like $${p.length} or lower('SSVC' || lpad(coalesce(member_no, 0)::text, 4, '0')) like $${p.length})`) }
-  const rows = await query(`select * from users where ${where.join(' and ')} order by id desc limit 200`, p)
-  // Admin-only extra: who approved the membership, and when.
-  return { data: await Promise.all(rows.map(async r => ({ ...(await presentUser(r)), approved_by: r.approved_by_name ? { name: r.approved_by_name, email: r.approved_by_email, at: iso(r.approved_at) } : null }))) }
+  const rows = await query(`select u.*, (select count(*) from event_registrations r where r.user_id = u.id and r.attended)::int attended_count from users u where ${where.join(' and ').replace(/\b(role|status|membership_ends_at|name|email|phone|member_no)\b/g, 'u.$1')} order by u.id desc limit 200`, p)
+  // Admin-only extras: who approved the membership, and how many events they attended.
+  return { data: await Promise.all(rows.map(async r => ({ ...(await presentUser(r)), events_attended: r.attended_count, approved_by: r.approved_by_name ? { name: r.approved_by_name, email: r.approved_by_email, at: iso(r.approved_at) } : null }))) }
 }
 
 async function memberById(id) {
@@ -402,6 +409,19 @@ async function adminRegistrations(req, id) {
   return rows.map(r => presentRegistration(r, waiting.indexOf(r.id)))
 }
 
+// Admin ticks who came. Only confirmed places can be marked, and only once the event has started.
+async function setAttendance(req, id) {
+  const admin = await requireAdmin(req)
+  const r = await first(`select r.status, e.starts_at from event_registrations r join events e on e.id = r.event_id where r.id = $1`, [Number(id)])
+  if (!r) throw new HttpError(404, 'Registration not found.')
+  if (r.status !== 'confirmed') throw new HttpError(422, 'Only members with a confirmed place can be marked.')
+  if (new Date(r.starts_at) > new Date()) throw new HttpError(422, 'Attendance can be marked once the event has started.')
+  const v = req.body?.attended
+  if (v !== true && v !== false && v !== null) throw new HttpError(422, 'Send attended as true, false or null.')
+  await query('update event_registrations set attended = $2 where id = $1', [Number(id), v])
+  return presentRegistration(await regById(Number(id)))
+}
+
 const regAction = fn => async (req, id) => {
   const admin = await requireAdmin(req)
   await fn(Number(id), admin, req.body)
@@ -497,6 +517,7 @@ const routes = [
   ['GET', /^\/admin\/events\/(\d+)\/registrations$/, adminRegistrations],
   ['POST', /^\/admin\/registrations\/(\d+)\/approve$/, regAction((id, admin) => ev.approve(id, admin))],
   ['POST', /^\/admin\/registrations\/(\d+)\/reject$/, regAction((id, admin, b) => ev.reject(id, admin, b?.note ? String(b.note).slice(0, 255) : null))],
+  ['POST', /^\/admin\/registrations\/(\d+)\/attendance$/, setAttendance],
   ['POST', /^\/admin\/registrations\/(\d+)\/remove$/, regAction(id => ev.remove(id))],
   ['POST', /^\/admin\/registrations\/(\d+)\/refunded$/, regAction(async id => {
     const r = await first('select * from event_registrations where id=$1', [id])

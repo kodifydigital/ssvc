@@ -20,6 +20,7 @@ export default function Profile() {
       ['Member number', user.member_no ?? 'Given when the admin approves you'],
       ['Status', LABEL[user.status]],
       ['Valid until', user.membership_ends_at ? fmtDate(user.membership_ends_at) : '-'],
+      ['Events attended', user.attendance ? (user.attendance.marked ? `${user.attendance.attended} of ${user.attendance.marked} events you joined` : 'None recorded yet') : '-'],
     ]],
     ['Personal', [
       ['Full name', user.name], ['Email', user.email], ['Phone / WhatsApp', user.phone || '-'],

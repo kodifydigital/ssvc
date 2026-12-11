@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
-  adminCancelEvent, adminCreateEvent, adminEvents, adminRegAction, adminRegistrations, adminUpdateEvent,
+  adminAttendance, adminCancelEvent, adminCreateEvent, adminEvents, adminRegAction, adminRegistrations, adminUpdateEvent,
   type EventInput, type EventItem, type RegStatus, type Registration,
 } from '../lib/api'
 import { fmtDateTime, fmtMoney, toInputValue } from '../lib/format'
@@ -63,12 +63,21 @@ function Participants({ ev, onChanged }: { ev: EventItem; onChanged: () => void 
     try { await adminRegAction(r.id, action, note); load(); onChanged() } catch (x) { setErr((x as Error).message) }
   }
 
+  async function mark(r: Registration, attended: boolean) {
+    setErr('')
+    try { const u = await adminAttendance(r.id, r.attended === attended ? null : attended); setRows(rs => rs && rs.map(x => (x.id === u.id ? u : x))) } catch (x) { setErr((x as Error).message) }
+  }
+
   if (!rows) return err ? <p className="text-white/60">{err}</p> : <LoadingBlock text="Loading participants..." />
+  const started = new Date(ev.starts_at) <= new Date()
+  const confirmed = rows.filter(r => r.status === 'confirmed')
+  const came = confirmed.filter(r => r.attended === true).length
   const shown = rows.filter(r => r.status !== 'cancelled' || r.refund_needed || r.refunded)
   const declined = rows.length - shown.length
   return (
     <div>
       {err && <p role="alert" className="mb-3 rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
+      {confirmed.length > 0 && <p className="mb-3 text-sm text-white/70">{started ? <>Attendance: <b className="text-emerald-300">{came}</b> of {confirmed.length} confirmed came.</> : 'You can tick who came once the event has started.'}</p>}
       <div className="overflow-x-auto rounded-2xl ring-1 ring-white/10">
         <table className="w-full text-left text-sm">
           <thead className="bg-white/10 text-xs uppercase tracking-widest text-white/60"><tr>{['Member', 'Status', 'Payment', 'Pay by', ''].map(h => <th key={h} className="px-4 py-3">{h}</th>)}</tr></thead>
@@ -90,6 +99,12 @@ function Participants({ ev, onChanged }: { ev: EventItem; onChanged: () => void 
                   <div className="flex flex-wrap gap-2">
                     {r.status === 'payment_submitted' && <><button onClick={() => act(r, 'approve')} className="rounded-full bg-emerald-400 px-4 py-1.5 text-xs font-bold text-court">Approve</button><button onClick={() => act(r, 'reject')} className="rounded-full bg-spike/20 px-4 py-1.5 text-xs font-bold text-spike">Reject</button></>}
                     {r.refund_needed && <button onClick={() => act(r, 'refunded')} className="rounded-full bg-gold px-4 py-1.5 text-xs font-bold text-court">Mark refunded</button>}
+                    {r.status === 'confirmed' && started && (
+                      <span className="inline-flex overflow-hidden rounded-full ring-1 ring-white/20" role="group" aria-label={`Attendance for ${r.member.name}`}>
+                        <button onClick={() => mark(r, true)} aria-pressed={r.attended === true} className={`px-3 py-1.5 text-xs font-bold ${r.attended === true ? 'bg-emerald-400 text-court' : 'text-white/70 hover:bg-white/10'}`}>Came</button>
+                        <button onClick={() => mark(r, false)} aria-pressed={r.attended === false} className={`px-3 py-1.5 text-xs font-bold ${r.attended === false ? 'bg-spike text-white' : 'text-white/70 hover:bg-white/10'}`}>Absent</button>
+                      </span>
+                    )}
                     {r.status !== 'cancelled' && <button onClick={() => act(r, 'remove')} className="text-xs text-white/50 hover:text-spike hover:underline">Remove</button>}
                   </div>
                 </td>

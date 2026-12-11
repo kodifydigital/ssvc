@@ -429,3 +429,24 @@ test('monthly money report: membership + event income, refunds, per month, admin
   assert.equal(rep.totals.refunds, 10); assert.equal(rep.totals.net, 110); assert.equal(rep.refunds_owed.count, 0)
   assert.equal((await api('GET', '/admin/reports?year=2001', undefined, 'admin')).body.totals.net, 0)
 })
+
+test('attendance: admin marks confirmed members once the event has started; members see their count', async () => {
+  const a = await activate('ann', 1); await activate('bob', 2)
+  const e = await newEvent({ capacity: 5, fee: 0 })
+  await api('POST', `/events/${e.id}/join`, undefined, 'ann')
+  await api('POST', `/events/${e.id}/join`, undefined, 'bob')
+  const regs = (await api('GET', `/admin/events/${e.id}/registrations`, undefined, 'admin')).body
+  const [r1, r2] = regs
+  assert.equal((await api('POST', `/admin/registrations/${r1.id}/attendance`, { attended: true }, 'admin')).status, 422) // not started yet
+  await query(`update events set starts_at = now() - interval '1 hour' where id = $1`, [e.id])
+  assert.equal((await api('POST', `/admin/registrations/${r1.id}/attendance`, { attended: true }, 'ann')).status, 403)
+  assert.equal((await api('POST', `/admin/registrations/${r1.id}/attendance`, { attended: 'yes' }, 'admin')).status, 422)
+  assert.equal((await api('POST', `/admin/registrations/${r1.id}/attendance`, { attended: true }, 'admin')).body.attended, true)
+  assert.equal((await api('POST', `/admin/registrations/${r2.id}/attendance`, { attended: false }, 'admin')).body.attended, false)
+  const mine = (await api('GET', '/me', undefined, r1.member.id === a.id ? 'ann' : 'bob')).body.user.attendance
+  assert.deepEqual(mine, { attended: 1, marked: 1 })
+  const list = (await api('GET', '/admin/members', undefined, 'admin')).body.data
+  assert.equal(list.find(m => m.id === r1.member.id).events_attended, 1)
+  assert.equal(list.find(m => m.id === r2.member.id).events_attended, 0)
+  assert.equal((await api('POST', `/admin/registrations/${r1.id}/attendance`, { attended: null }, 'admin')).body.attended, null) // untick
+})

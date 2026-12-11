@@ -112,3 +112,6 @@ update users u set approved_by = p.reviewed_by, approved_at = p.reviewed_at, app
   from (select distinct on (user_id) user_id, reviewed_by, reviewed_at from payments where status = 'approved' and reviewed_by is not null order by user_id, id desc) p
   join users a on a.id = p.reviewed_by
   where u.id = p.user_id and u.status = 'active' and u.approved_by is null;
+
+-- Attendance: null = not marked yet, true = came, false = did not come (only for confirmed places, marked by an admin).
+alter table event_registrations add column if not exists attended boolean;
