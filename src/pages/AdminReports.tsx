@@ -21,7 +21,7 @@ export default function AdminReports() {
   const [month, setMonth] = useState(0) // 0 = whole year (for the list only)
   const [dl, setDl] = useState(0) // month to download
   useEffect(() => { setRep(null); setErr(''); adminReport(year).then(r => { setRep(r); setYear(r.year); setDl(startMonth(r)) }).catch(x => setErr((x as Error).message)) }, [year])
-  useAutoRefresh(() => { adminReport(year).then(setRep).catch(() => undefined) }, year !== undefined)
+  useAutoRefresh(() => adminReport(year).then(setRep).catch(() => undefined), year !== undefined)
 
   const max = useMemo(() => Math.max(1, ...(rep?.months.flatMap(m => [m.membership + m.events + m.sponsorship, m.refunds + m.spending]) ?? [1])), [rep])
   const shown = useMemo(() => (rep?.transactions ?? []).filter(t => !month || t.month === month), [rep, month])

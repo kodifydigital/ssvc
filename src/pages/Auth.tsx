@@ -9,6 +9,7 @@ import { fmtMoney } from '../lib/format'
 import { PageLoading } from '../components/Loading'
 import LoginSwitch from '../components/LoginSwitch'
 import PasswordSignUp from '../components/PasswordSignUp'
+import RefreshOverlay from '../components/RefreshOverlay'
 import { birthdayProblem, formatIc, icBirthday, icGender, icProblem, nameProblem, phoneProblem, textProblem } from '../../server/validate.js'
 
 /** Small red message under a field. Renders nothing when there is no message. */
@@ -23,7 +24,7 @@ export function Shell({ title, sub, action, children }: { title: string; sub: st
         <img src="/logo.jpg" alt="SSVC logo" className="absolute -right-4 -top-10 h-24 w-24 rounded-2xl shadow-[0_0_40px_rgba(229,37,27,.5)]" />
         <h1 className="pr-16 font-display text-6xl">{title}</h1>
         <div className="mb-7 mt-1 flex items-start justify-between gap-3"><p className="text-white/65">{sub}</p>{action}</div>
-        {children}
+        <RefreshOverlay>{children}</RefreshOverlay>
       </motion.div>
     </div>
   )

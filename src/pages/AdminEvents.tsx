@@ -55,7 +55,7 @@ function Participants({ ev, onChanged }: { ev: EventItem; onChanged: () => void 
   const [err, setErr] = useState('')
   const load = useCallback(() => { adminRegistrations(ev.id).then(setRows).catch(x => setErr((x as Error).message)) }, [ev.id])
   useEffect(load, [load])
-  useAutoRefresh(() => { adminRegistrations(ev.id).then(setRows).catch(() => undefined) })
+  useAutoRefresh(() => adminRegistrations(ev.id).then(setRows).catch(() => undefined))
 
   async function act(r: Registration, action: 'approve' | 'reject' | 'remove' | 'refunded') {
     setErr('')
@@ -121,7 +121,7 @@ function Participants({ ev, onChanged }: { ev: EventItem; onChanged: () => void 
   )
 }
 
-export default function AdminEvents({ onChanged }: { onChanged: () => void }) {
+export default function AdminEvents({ onChanged }: { onChanged: () => unknown }) {
   const [list, setList] = useState<EventItem[] | null>(null)
   const [form, setForm] = useState<'new' | number | null>(null)
   const [open, setOpen] = useState<number | null>(null)
@@ -130,7 +130,7 @@ export default function AdminEvents({ onChanged }: { onChanged: () => void }) {
   const [view, setView] = useState<'upcoming' | 'history' | 'cancelled'>('upcoming')
   const load = useCallback(() => { adminEvents().then(setList).catch(x => setErr((x as Error).message)) }, [])
   useEffect(load, [load])
-  useAutoRefresh(() => { adminEvents().then(setList).catch(() => undefined); onChanged() })
+  useAutoRefresh(() => Promise.all([adminEvents().then(setList).catch(() => undefined), onChanged()]))
   const refresh = () => { load(); onChanged() }
 
   const bucket = (e: EventItem): 'upcoming' | 'history' | 'cancelled' => (e.status === 'cancelled' ? 'cancelled' : new Date(e.starts_at) < new Date() ? 'history' : 'upcoming')

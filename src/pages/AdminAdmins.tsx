@@ -11,7 +11,7 @@ export default function AdminAdmins() {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   useEffect(() => { adminTeam().then(setTeam).catch(x => setErr((x as Error).message)) }, [])
-  useAutoRefresh(() => { adminTeam().then(setTeam).catch(() => undefined) })
+  useAutoRefresh(() => adminTeam().then(setTeam).catch(() => undefined))
 
   async function add(e: FormEvent) {
     e.preventDefault()

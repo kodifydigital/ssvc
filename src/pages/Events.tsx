@@ -7,6 +7,7 @@ import type { PaymentSettings } from '../lib/api'
 import { fmtDateTime, fmtMoney } from '../lib/format'
 import { LoadingBlock } from '../components/Loading'
 import RefreshButton from '../components/RefreshButton'
+import RefreshOverlay, { RefreshBar } from '../components/RefreshOverlay'
 import { useManualRefresh } from '../lib/useAutoRefresh'
 
 function EventCard({ ev, cfg, onChange }: { ev: EventItem; cfg: PaymentSettings; onChange: (e: EventItem) => void }) {
@@ -102,7 +103,7 @@ export default function Events() {
   const [items, setItems] = useState<EventItem[] | null>(null)
   const [err, setErr] = useState('')
   const active = user?.status === 'active'
-  const load = useCallback(() => { events().then(setItems).catch(x => setErr((x as Error).message)) }, [])
+  const load = useCallback(() => events().then(setItems).catch(x => setErr((x as Error).message)), [])
   useEffect(() => { if (!active) return; load(); const t = setInterval(load, 60_000); return () => clearInterval(t) }, [load, active])
   useManualRefresh(load, active)
 
@@ -113,10 +114,12 @@ export default function Events() {
     <div className="relative min-h-screen overflow-hidden px-5 pb-20 pt-28">
       <div className="absolute -left-32 top-20 h-96 w-96 rounded-full bg-sky/25 blur-3xl" />
       <div className="absolute -right-24 top-[40rem] h-96 w-96 rounded-full bg-spike/25 blur-3xl" />
+      <RefreshBar />
       <div className="relative mx-auto max-w-3xl">
         <div className="flex items-start justify-between gap-3"><h1 className="font-display text-6xl md:text-8xl">CLUB <span className="text-gold">EVENTS</span></h1>{active && <RefreshButton className="mt-3" />}</div>
         <p className="mb-8 mt-1 text-white/65">Tell us if you are joining. Places are limited, and payment is due before 5PM the day before.</p>
 
+        <RefreshOverlay>
         {user && user.status !== 'active' && (
           <div className="mb-6 rounded-2xl bg-spike/20 px-5 py-4 text-spike">
             {user.status === 'expired' ? 'Your membership has expired.' : 'Your membership is not active yet.'} Pay your membership to unlock events. <Link to={user.status === 'awaiting_approval' ? '/status' : '/pay'} className="font-bold underline">{user.status === 'expired' ? 'Renew now' : user.status === 'awaiting_approval' ? 'See your status' : 'Complete payment'}</Link>
@@ -129,6 +132,7 @@ export default function Events() {
         ) : (
           <div className="space-y-6">{items.map(ev => <EventCard key={ev.id} ev={ev} cfg={cfg} onChange={u => setItems(list => (list ?? []).map(x => (x.id === u.id ? u : x)))} />)}</div>
         )}
+        </RefreshOverlay>
       </div>
     </div>
   )

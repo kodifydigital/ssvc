@@ -21,7 +21,7 @@ export default function AdminFunds() {
   const [err, setErr] = useState('')
   const load = () => adminLedger(year).then(r => { setData(r); setYear(r.year) }).catch(x => setErr((x as Error).message))
   useEffect(() => { if (data && data.year === year) return; setData(null); void load() }, [year]) // eslint-disable-line react-hooks/exhaustive-deps
-  useAutoRefresh(() => { if (!form) adminLedger(year).then(setData).catch(() => undefined) }, !!data)
+  useAutoRefresh(() => (form ? undefined : adminLedger(year).then(setData).catch(() => undefined)), !!data)
 
   if (!data) return err ? <p role="alert" className="rounded-2xl bg-spike/20 p-4 text-spike">{err}</p> : <LoadingBlock text="Loading..." />
   const rows = data.data.filter(r => r.kind === kind)

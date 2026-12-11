@@ -18,7 +18,7 @@ export default function Notifications() {
     if (first) { setFresh(new Set(r.items.filter(i => !i.read).map(i => i.id))); if (r.unread) void markNotificationsRead().catch(() => undefined) }
   }).catch(() => (first ? setItems([]) : undefined))
   useEffect(() => { if (user) void load(true) }, [user])
-  useAutoRefresh(() => { void load() }, !!user)
+  useAutoRefresh(() => load(), !!user)
 
   if (user === null) return <Navigate to={signedIn ? '/register' : '/login'} />
   if (!user || !items) return <PageLoading text="Loading your notifications..." />

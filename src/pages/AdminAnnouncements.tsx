@@ -17,7 +17,7 @@ export default function AdminAnnouncements() {
   const [fieldErr, setFieldErr] = useState<Record<string, string[]>>({})
   const load = () => adminAnnouncements().then(r => setData({ list: r.data, info: r.audience })).catch(x => setErr((x as Error).message))
   useEffect(() => { void load() }, [])
-  useAutoRefresh(() => { adminAnnouncements().then(r => setData({ list: r.data, info: r.audience })).catch(() => undefined) })
+  useAutoRefresh(() => adminAnnouncements().then(r => setData({ list: r.data, info: r.audience })).catch(() => undefined))
 
   const count = data ? (audience === 'all' ? data.info.all : data.info.active) : 0
 

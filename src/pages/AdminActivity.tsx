@@ -30,7 +30,7 @@ export default function AdminActivity() {
 
   useAutoRefresh(() => {
     if (busy || (rows?.length ?? 0) > 50) return // do not disturb someone who has scrolled to older entries
-    adminActivity({ admin: admin === 'all' ? undefined : admin, q: q.trim() || undefined }).then(r => { setRows(r.data); setMore(r.more); setAdmins(r.admins) }).catch(() => undefined)
+    return adminActivity({ admin: admin === 'all' ? undefined : admin, q: q.trim() || undefined }).then(r => { setRows(r.data); setMore(r.more); setAdmins(r.admins) }).catch(() => undefined)
   })
 
   async function loadMore() {

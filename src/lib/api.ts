@@ -76,7 +76,7 @@ export function useMe() {
     try { setUser(await me()) } catch { setUser(null) }
   }, [isSignedIn])
   useEffect(() => { if (isLoaded) void refresh() }, [isLoaded, refresh])
-  useManualRefresh(() => { void refresh() }, isLoaded)
+  useManualRefresh(() => refresh(), isLoaded)
   return { user: isLoaded ? user : undefined, refresh, signedIn: !!isSignedIn, loaded: isLoaded }
 }
 

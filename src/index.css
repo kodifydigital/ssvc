@@ -121,3 +121,8 @@ select.input option { background: #1a0b0c; color: #fff1d6; }
 
 /* Password reset happens on our own page (/forgot-password), which applies the club password rules. */
 .cl-formFieldAction__password { display: none !important; }
+
+/* Refresh indicator: a thin bar sliding across the top of the screen while data is reloading. */
+@keyframes refresh-slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.refresh-bar { animation: refresh-slide 1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .refresh-bar { animation: none; width: 100%; } }

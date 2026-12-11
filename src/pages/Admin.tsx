@@ -11,6 +11,7 @@ import AdminAnnouncements from './AdminAnnouncements'
 import AdminActivity from './AdminActivity'
 import { useAutoRefresh } from '../lib/useAutoRefresh'
 import RefreshButton from '../components/RefreshButton'
+import RefreshOverlay, { RefreshBar } from '../components/RefreshOverlay'
 import LoginSwitch from '../components/LoginSwitch'
 import Select from '../components/Select'
 import { LoadingBlock, PageLoading, Skeleton, Spinner } from '../components/Loading'
@@ -76,7 +77,7 @@ export function AdminDashboard() {
   const refreshList = useCallback(() => adminMembers(listArgs.current.q, listArgs.current.filter).then(setList).catch(() => undefined), [])
 
   useEffect(() => { if (isAdmin) void loadSummary(true) }, [isAdmin, loadSummary, tab]) // also reloads the counts whenever another menu item is opened
-  useAutoRefresh(() => { void loadSummary(true); if (tab === 'all') void refreshList() }, isAdmin)
+  useAutoRefresh(() => Promise.all([loadSummary(true), tab === 'all' ? refreshList() : undefined]), isAdmin)
   useEffect(() => { if (isAdmin) paymentSettings().then(c => setPrice(c.price)).catch(() => undefined) }, [isAdmin])
   useEffect(() => {
     if (!isAdmin || tab !== 'all') return
@@ -165,8 +166,10 @@ export function AdminDashboard() {
         )}
       </AnimatePresence>
 
+    <RefreshBar />
     <main className="mx-auto max-w-6xl px-5 py-8">
       <div className="mb-4 flex items-center justify-between gap-3 sm:mb-6"><h1 className="font-display text-4xl sm:text-5xl">{TITLE[tab].toUpperCase()}</h1>{tab !== 'settings' && <RefreshButton />}</div>
+      <RefreshOverlay>
 
       {err && <p role="alert" className="mb-4 rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
 
@@ -285,6 +288,7 @@ export function AdminDashboard() {
           </div>
         </div>
       )}
+      </RefreshOverlay>
     </main>
     </div>
   )
