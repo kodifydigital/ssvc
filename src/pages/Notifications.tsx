@@ -4,6 +4,7 @@ import { Shell } from './Auth'
 import { PageLoading } from '../components/Loading'
 import { markNotificationsRead, notifications, useMe, type Notice } from '../lib/api'
 import { useAutoRefresh } from '../lib/useAutoRefresh'
+import RefreshButton from '../components/RefreshButton'
 
 const when = (t: string) => new Date(t).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
@@ -23,7 +24,7 @@ export default function Notifications() {
   if (!user || !items) return <PageLoading text="Loading your notifications..." />
 
   return (
-    <Shell title="NOTIFICATIONS" sub="Messages from the club, newest first.">
+    <Shell title="NOTIFICATIONS" sub="Messages from the club, newest first." action={<RefreshButton />}>
       {items.length === 0 ? <p className="py-6 text-center text-white/60">Nothing yet.</p> : (
         <ul className="-mx-2 space-y-3">
           {items.map(n => (

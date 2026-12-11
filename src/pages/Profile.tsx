@@ -3,6 +3,7 @@ import { Shell } from './Auth'
 import { PageLoading } from '../components/Loading'
 import { logout, useMe, type Status } from '../lib/api'
 import { fmtDate } from '../lib/format'
+import RefreshButton from '../components/RefreshButton'
 
 const LABEL: Record<Status, string> = { pending_payment: 'Unpaid', awaiting_approval: 'Needs review', active: 'Active', expired: 'Expired', rejected: 'Rejected' }
 const yn = (v: boolean | null | undefined, yes: string, no: string) => (v === null || v === undefined ? '-' : v ? yes : no)
@@ -34,7 +35,7 @@ export default function Profile() {
   ]
 
   return (
-    <Shell title="MY PROFILE" sub="Your details as registered with SSVC. To change anything, message the club admin.">
+    <Shell title="MY PROFILE" sub="Your details as registered with SSVC. To change anything, message the club admin." action={<RefreshButton />}>
       <div className="space-y-7">
         {sections.map(([title, rows]) => (
           <section key={title}>

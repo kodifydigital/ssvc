@@ -10,6 +10,7 @@ import AdminFunds from './AdminFunds'
 import AdminAnnouncements from './AdminAnnouncements'
 import AdminActivity from './AdminActivity'
 import { useAutoRefresh } from '../lib/useAutoRefresh'
+import RefreshButton from '../components/RefreshButton'
 import LoginSwitch from '../components/LoginSwitch'
 import Select from '../components/Select'
 import { LoadingBlock, PageLoading, Skeleton, Spinner } from '../components/Loading'
@@ -165,7 +166,7 @@ export function AdminDashboard() {
       </AnimatePresence>
 
     <main className="mx-auto max-w-6xl px-5 py-8">
-      <h1 className="mb-4 font-display text-4xl sm:mb-6 sm:text-5xl">{TITLE[tab].toUpperCase()}</h1>
+      <div className="mb-4 flex items-center justify-between gap-3 sm:mb-6"><h1 className="font-display text-4xl sm:text-5xl">{TITLE[tab].toUpperCase()}</h1>{tab !== 'settings' && <RefreshButton />}</div>
 
       {err && <p role="alert" className="mb-4 rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
 

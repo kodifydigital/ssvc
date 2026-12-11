@@ -6,6 +6,8 @@ import { events, joinEvent, leaveEvent, payEvent, useMe, type EventItem } from '
 import type { PaymentSettings } from '../lib/api'
 import { fmtDateTime, fmtMoney } from '../lib/format'
 import { LoadingBlock } from '../components/Loading'
+import RefreshButton from '../components/RefreshButton'
+import { useManualRefresh } from '../lib/useAutoRefresh'
 
 function EventCard({ ev, cfg, onChange }: { ev: EventItem; cfg: PaymentSettings; onChange: (e: EventItem) => void }) {
   const [busy, setBusy] = useState(false)
@@ -102,6 +104,7 @@ export default function Events() {
   const active = user?.status === 'active'
   const load = useCallback(() => { events().then(setItems).catch(x => setErr((x as Error).message)) }, [])
   useEffect(() => { if (!active) return; load(); const t = setInterval(load, 60_000); return () => clearInterval(t) }, [load, active])
+  useManualRefresh(load, active)
 
   if (user === null) return <Navigate to={signedIn ? '/register' : '/login'} />
   if (user?.role === 'admin') return <Navigate to="/register" />
@@ -111,7 +114,7 @@ export default function Events() {
       <div className="absolute -left-32 top-20 h-96 w-96 rounded-full bg-sky/25 blur-3xl" />
       <div className="absolute -right-24 top-[40rem] h-96 w-96 rounded-full bg-spike/25 blur-3xl" />
       <div className="relative mx-auto max-w-3xl">
-        <h1 className="font-display text-6xl md:text-8xl">CLUB <span className="text-gold">EVENTS</span></h1>
+        <div className="flex items-start justify-between gap-3"><h1 className="font-display text-6xl md:text-8xl">CLUB <span className="text-gold">EVENTS</span></h1>{active && <RefreshButton className="mt-3" />}</div>
         <p className="mb-8 mt-1 text-white/65">Tell us if you are joining. Places are limited, and payment is due before 5PM the day before.</p>
 
         {user && user.status !== 'active' && (

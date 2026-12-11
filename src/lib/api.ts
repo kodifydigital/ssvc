@@ -1,6 +1,7 @@
 // Client for the SSVC API (see /api and /server). Sign-in is handled by Clerk; every call sends the Clerk session token.
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '@clerk/react'
+import { useManualRefresh } from './useAutoRefresh'
 
 export type Status = 'pending_payment' | 'awaiting_approval' | 'active' | 'expired' | 'rejected'
 
@@ -75,6 +76,7 @@ export function useMe() {
     try { setUser(await me()) } catch { setUser(null) }
   }, [isSignedIn])
   useEffect(() => { if (isLoaded) void refresh() }, [isLoaded, refresh])
+  useManualRefresh(() => { void refresh() }, isLoaded)
   return { user: isLoaded ? user : undefined, refresh, signedIn: !!isSignedIn, loaded: isLoaded }
 }
 

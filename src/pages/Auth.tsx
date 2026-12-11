@@ -14,7 +14,7 @@ import { birthdayProblem, formatIc, icBirthday, icGender, icProblem, nameProblem
 /** Small red message under a field. Renders nothing when there is no message. */
 const Err = ({ msg }: { msg: string | false }) => (msg ? <p role="alert" className="mt-1.5 text-xs font-semibold text-[#ff9a90]">{msg}</p> : null)
 
-export function Shell({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
+export function Shell({ title, sub, action, children }: { title: string; sub: string; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-5 pb-12 pt-28">
       <div className="absolute -left-32 top-20 h-96 w-96 rounded-full bg-sky/25 blur-3xl" />
@@ -22,7 +22,7 @@ export function Shell({ title, sub, children }: { title: string; sub: string; ch
       <motion.div initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} className="relative w-full max-w-xl rounded-[2rem] border-t-2 border-gold/60 bg-gradient-to-br from-white/[.09] to-spike/15 p-8 shadow-[0_0_60px_rgba(229,37,27,.2)] ring-1 ring-gold/25 backdrop-blur-xl md:p-10">
         <img src="/logo.jpg" alt="SSVC logo" className="absolute -right-4 -top-10 h-24 w-24 rounded-2xl shadow-[0_0_40px_rgba(229,37,27,.5)]" />
         <h1 className="pr-16 font-display text-6xl">{title}</h1>
-        <p className="mb-7 mt-1 text-white/65">{sub}</p>
+        <div className="mb-7 mt-1 flex items-start justify-between gap-3"><p className="text-white/65">{sub}</p>{action}</div>
         {children}
       </motion.div>
     </div>
