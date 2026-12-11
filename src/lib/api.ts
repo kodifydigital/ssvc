@@ -140,13 +140,14 @@ export const adminTeam = () => call<{ data: AdminPerson[] }>('GET', '/admin/admi
 export const adminAdd = (email: string) => call<{ data: AdminPerson[] }>('POST', '/admin/admins', { email }).then(r => r.data)
 export const adminRemove = (email: string) => call<{ data: AdminPerson[] }>('POST', '/admin/admins/remove', { email }).then(r => r.data)
 
-export interface ReportMonth { month: number; membership: number; events: number; sponsorship: number; refunds: number; spending: number; net: number; balance: number; count: number }
+export interface ReportMonth { month: number; membership: number; events: number; sponsorship: number; refunds: number; spending: number; net: number; balance: number; opening_added: number; count: number }
 export interface ReportTx { at: string; month: number; kind: 'membership' | 'event' | 'sponsorship' | 'refund' | 'spending'; name: string; member_no: string | null; what: string; amount: number }
 export interface Report {
-  year: number; years: number[]; months: ReportMonth[]; transactions: ReportTx[]; opening_balance: number; closing_balance: number
+  year: number; years: number[]; months: ReportMonth[]; transactions: ReportTx[]; opening_balance: number; closing_balance: number; opening_setting: { amount: number; date: string | null }
   totals: { membership: number; events: number; sponsorship: number; refunds: number; spending: number; net: number }
   refunds_owed: { amount: number; count: number }; awaiting_check: { amount: number; count: number }
 }
+export const adminSaveOpeningBalance = (amount: string, date: string) => call<{ amount: number; date: string | null }>('POST', '/admin/opening-balance', { amount, date })
 export const adminReport = (year?: number) => call<Report>('GET', `/admin/reports${year ? `?year=${year}` : ''}`)
 
 export interface Announcement { id: number; title: string; body: string; audience: 'all' | 'active'; sent_by: string | null; recipients: number; devices: number; created_at: string }

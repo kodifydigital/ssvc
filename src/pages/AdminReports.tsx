@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { adminReport, type Report, type ReportTx } from '../lib/api'
+import { adminReport, adminSaveOpeningBalance, ApiError, type Report, type ReportTx } from '../lib/api'
 import { LoadingBlock, Spinner } from '../components/Loading'
 import Select from '../components/Select'
 import { useAutoRefresh } from '../lib/useAutoRefresh'
@@ -44,7 +44,7 @@ export default function AdminReports() {
     try {
       const r = dlYear === rep.year ? rep : await adminReport(dlYear)
       const rows = months.map(m => r.months[m - 1])
-      const sum = (k: 'membership' | 'events' | 'sponsorship' | 'refunds' | 'spending' | 'net') => rows.reduce((a, m) => a + m[k], 0)
+      const sum = (k: 'membership' | 'events' | 'sponsorship' | 'refunds' | 'spending' | 'net' | 'opening_added') => rows.reduce((a, m) => a + m[k], 0)
       const tx = r.transactions.filter(x => months.includes(x.month)).reverse()
       const row = (...c: (string | number | null)[]) => c.map(csv).join(',')
       const title = dlMonth ? `${MONTHS[dlMonth - 1]} ${dlYear}` : months.length === 12 ? String(dlYear) : `${MONTHS[months[0] - 1]} to ${MONTHS[months[months.length - 1] - 1]} ${dlYear}`
@@ -56,7 +56,9 @@ export default function AdminReports() {
         row('Refunds paid back', (-sum('refunds')).toFixed(2)), row('Spending', (-sum('spending')).toFixed(2)),
         row('Total money out', (-(sum('refunds') + sum('spending'))).toFixed(2)),
         row('Net', sum('net').toFixed(2)),
-        row('Balance brought forward', (rows[0].balance - rows[0].net).toFixed(2)), row('Balance carried forward', rows[rows.length - 1].balance.toFixed(2)), '',
+        row('Balance brought forward', (rows[0].balance - rows[0].net - rows[0].opening_added).toFixed(2)),
+        ...(sum('opening_added') ? [row('Opening balance entered (money the club had before using this app)', sum('opening_added').toFixed(2))] : []),
+        row('Balance carried forward', rows[rows.length - 1].balance.toFixed(2)), '',
         ...(months.length > 1 ? [
           row('Month', 'Membership', 'Events', 'Sponsorship', 'Refunds', 'Spending', 'Net', 'Balance at month end'),
           ...rows.map(m => row(MONTHS[m.month - 1], m.membership.toFixed(2), m.events.toFixed(2), m.sponsorship.toFixed(2), (-m.refunds).toFixed(2), (-m.spending).toFixed(2), m.net.toFixed(2), m.balance.toFixed(2))), '',
@@ -96,6 +98,8 @@ export default function AdminReports() {
         <div><div className={`font-display text-2xl sm:text-3xl ${t.net < 0 ? 'text-[#ff9a90]' : 'text-emerald-300'}`}>{t.net < 0 ? '' : '+'}{rm(t.net)}</div><div className="mt-1 text-xs text-white/60 sm:text-sm">Net during {rep.year}</div></div>
         <div className="rounded-xl bg-gold/10 p-3 ring-1 ring-gold/30"><div className={`font-display text-3xl sm:text-4xl ${rep.closing_balance < 0 ? 'text-[#ff9a90]' : 'text-gold'}`}>{rm(rep.closing_balance)}</div><div className="mt-1 text-xs text-white/70 sm:text-sm">{rep.year === nowYear() ? 'Balance today' : `Balance at the end of ${rep.year}`}, carried into {rep.year + 1}</div></div>
       </div>
+
+      <OpeningBalance rep={rep} onSaved={() => { adminReport(year).then(setRep).catch(() => undefined) }} />
 
       {(rep.refunds_owed.count > 0 || rep.awaiting_check.count > 0) && (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -183,5 +187,52 @@ export default function AdminReports() {
         )}
       </section>
     </div>
+  )
+}
+
+/** The money the club already had before it started using this app. It is added to the balance from the date given. */
+function OpeningBalance({ rep, onSaved }: { rep: Report; onSaved: () => void }) {
+  const set = rep.opening_setting
+  const [edit, setEdit] = useState(false)
+  const [amount, setAmount] = useState('')
+  const [date, setDate] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [fe, setFe] = useState<Record<string, string[]>>({})
+  const label = 'mb-1.5 block text-xs font-bold uppercase tracking-widest text-white/60'
+  const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)
+  const nice = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-MY', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' })
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true); setErr(''); setFe({})
+    try { await adminSaveOpeningBalance(amount, date); setEdit(false); onSaved() } catch (x) { if (x instanceof ApiError && x.errors) setFe(x.errors); else setErr((x as Error).message) } finally { setBusy(false) }
+  }
+
+  if (!edit) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/[.05] px-5 py-4 ring-1 ring-white/10">
+        <div className="text-sm">
+          <div className="font-bold">Starting balance</div>
+          <div className="text-white/65">{set.date ? <>The club had <b className="text-gold">{rm(set.amount)}</b> before using this app, counted from {nice(set.date)}.</> : 'Not set. Enter the money the club already had, so the balance below is correct.'}</div>
+        </div>
+        <button onClick={() => { setAmount(set.date ? String(set.amount) : ''); setDate(set.date ?? today); setEdit(true) }} className="rounded-full bg-white/10 px-5 py-2 text-sm font-bold hover:bg-white/20">{set.date ? 'Change' : 'Set starting balance'}</button>
+      </div>
+    )
+  }
+  return (
+    <form onSubmit={save} className="card space-y-4 rounded-2xl p-5" noValidate>
+      <h3 className="font-display text-2xl">STARTING BALANCE</h3>
+      <p className="text-sm text-white/65">The money the club had in hand and in the bank before it started recording here. It is not counted as income. It is added to the balance from the date you choose.</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block"><span className={label}>Amount (RM)</span><input value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" placeholder="0.00" className="input" />{fe.amount && <span role="alert" className="mt-1 block text-xs font-semibold text-[#ff9a90]">{fe.amount[0]}</span>}</label>
+        <label className="block"><span className={label}>Counted from</span><input type="date" value={date} max={today} onChange={e => setDate(e.target.value)} className="input" />{fe.date && <span role="alert" className="mt-1 block text-xs font-semibold text-[#ff9a90]">{fe.date[0]}</span>}</label>
+      </div>
+      {err && <p role="alert" className="rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
+      <div className="flex gap-3">
+        <button disabled={busy} className="btn-fire inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold disabled:opacity-60">{busy && <Spinner size={16} />}Save</button>
+        <button type="button" onClick={() => setEdit(false)} className="rounded-full bg-white/10 px-6 py-3 text-sm font-bold hover:bg-white/20">Cancel</button>
+      </div>
+    </form>
   )
 }

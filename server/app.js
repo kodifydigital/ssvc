@@ -282,6 +282,26 @@ async function deleteLedger(req, id) {
   return presentLedger(l)
 }
 
+async function openingBalance() {
+  const amount = Number(await getSetting('opening_balance') ?? 0), date = await getSetting('opening_balance_date')
+  return { amount: Number.isFinite(amount) ? amount : 0, date: date || null }
+}
+
+async function saveOpeningBalance(req) {
+  await requireAdmin(req)
+  const b = req.body || {}, e = {}
+  const amount = Math.round(num(b.amount) * 100) / 100
+  if (!(amount >= 0 && amount <= 100_000_000)) e.amount = 'Enter an amount of 0 or more.'
+  const date = String(b.date ?? '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) e.date = 'Enter a valid date.'
+  else if (date > today()) e.date = 'The date cannot be in the future.'
+  else if (date < '2000-01-01') e.date = 'Enter a valid date.'
+  if (Object.keys(e).length) fail(e)
+  await putSetting('opening_balance', String(amount))
+  await putSetting('opening_balance_date', date)
+  return openingBalance()
+}
+
 // ---- admin: money report ----------------------------------------------------------------------------------
 // Money in = approved membership payments + confirmed event payments (dated when the admin approved them) + sponsorship (dated as entered).
 // Money out = event refunds marked as paid back (dated when marked) + club spending (dated as entered). Months are Malaysia time.
@@ -308,7 +328,7 @@ async function adminReport(req) {
     ) t where at_ is not null order by at_ desc`)
   const monthOf = d => { const k = new Date(new Date(d).getTime() + 8 * 3600e3).toISOString(); return { y: Number(k.slice(0, 4)), m: Number(k.slice(5, 7)) } }
   const years = new Set([nowYear])
-  const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, membership: 0, events: 0, sponsorship: 0, refunds: 0, spending: 0, net: 0, balance: 0, count: 0 }))
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, membership: 0, events: 0, sponsorship: 0, refunds: 0, spending: 0, net: 0, balance: 0, opening_added: 0, count: 0 }))
   const transactions = []
   let opening = 0 // everything earned and spent in earlier years is carried into this one
   for (const r of rows) {
@@ -326,13 +346,20 @@ async function adminReport(req) {
     transactions.push({ at: iso(r.at_), month: m, kind: r.kind, name: r.name, member_no: r.member_no ? 'SSVC' + String(r.member_no).padStart(4, '0') : null, what: r.what, amount: r.amount })
   }
   for (const mo of months) { for (const k of ['membership', 'events', 'sponsorship', 'refunds', 'spending']) mo[k] = round2(mo[k]); mo.net = round2(mo.membership + mo.events + mo.sponsorship - mo.refunds - mo.spending) }
+  // The club's starting balance (money it had before using this app) counts from the date it was set.
+  const ob = await openingBalance()
+  const obY = ob.date ? Number(ob.date.slice(0, 4)) : 0, obM = ob.date ? Number(ob.date.slice(5, 7)) : 0
+  if (ob.amount && obY < year) opening += ob.amount
   opening = round2(opening)
   let run = opening
-  for (const mo of months) { run = round2(run + mo.net); mo.balance = run }
+  for (const mo of months) {
+    mo.opening_added = ob.amount && obY === year && obM === mo.month ? ob.amount : 0
+    run = round2(run + mo.opening_added + mo.net); mo.balance = run
+  }
   const sum = k => round2(months.reduce((a, m) => a + m[k], 0))
   const [owed] = await query(`select coalesce(sum(amount),0)::float v, count(*)::int n from event_registrations where refund_needed and refunded_at is null and amount > 0`)
   const [wait] = await query(`select coalesce(sum(amount),0)::float v, count(*)::int n from event_registrations where status = 'payment_submitted' and amount > 0`)
-  return { year, years: [...years].sort((a, b) => b - a), months, transactions, opening_balance: opening, closing_balance: run,
+  return { year, years: [...years].sort((a, b) => b - a), months, transactions, opening_balance: opening, closing_balance: run, opening_setting: ob,
     totals: { membership: sum('membership'), events: sum('events'), sponsorship: sum('sponsorship'), refunds: sum('refunds'), spending: sum('spending'), net: sum('net') },
     refunds_owed: { amount: owed.v, count: owed.n }, awaiting_check: { amount: wait.v, count: wait.n } }
 }
@@ -607,6 +634,7 @@ const routes = [
   ['POST', /^\/admin\/settings$/, saveSettings],
   ['GET', /^\/admin\/stats$/, adminStats],
   ['GET', /^\/admin\/reports$/, adminReport],
+  ['POST', /^\/admin\/opening-balance$/, saveOpeningBalance],
   ['GET', /^\/admin\/ledger$/, listLedger],
   ['POST', /^\/admin\/ledger$/, createLedger],
   ['PUT', /^\/admin\/ledger\/(\d+)$/, updateLedger],
@@ -660,6 +688,7 @@ const AUDIT = [
   ['POST', /^\/admin\/ledger$/, async (r, _ids, out) => ({ action: out.body.kind === 'sponsorship' ? 'Recorded sponsorship' : 'Recorded spending', target: out.body.title, detail: `${fmtRM(out.body.amount)} on ${out.body.date}${out.body.category ? ', ' + out.body.category : ''}` })],
   ['PUT', /^\/admin\/ledger\/(\d+)$/, async (r, _ids, out) => ({ action: out.body.kind === 'sponsorship' ? 'Edited sponsorship' : 'Edited spending', target: out.body.title, detail: `${fmtRM(out.body.amount)} on ${out.body.date}` })],
   ['POST', /^\/admin\/ledger\/(\d+)\/delete$/, async (r, _ids, out) => ({ action: out.body.kind === 'sponsorship' ? 'Deleted sponsorship' : 'Deleted spending', target: out.body.title, detail: `${fmtRM(out.body.amount)} on ${out.body.date}` })],
+  ['POST', /^\/admin\/opening-balance$/, async (r, _ids, out) => ({ action: 'Set the opening balance', detail: `${fmtRM(out.body.amount)} as of ${out.body.date}` })],
   ['POST', /^\/admin\/admins$/, async r => ({ action: 'Added an admin', target: String(r.body?.email ?? '').trim().toLowerCase() })],
   ['POST', /^\/admin\/admins\/remove$/, async r => ({ action: 'Removed an admin', target: String(r.body?.email ?? '').trim().toLowerCase() })],
 ]

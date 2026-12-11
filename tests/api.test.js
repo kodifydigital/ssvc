@@ -553,3 +553,19 @@ test('report balance is carried over from earlier years and runs month by month'
   assert.equal(c.opening_balance, 580); assert.equal(c.months[0].balance, 530); assert.equal(c.closing_balance, 530)
   assert.equal(c.totals.net, -50) // the year's own net is unchanged by the carry-over
 })
+
+test('opening balance: counts from its date, carried into later years, validated, admin only, logged', async () => {
+  const nowY = new Date(Date.now() + 8 * 3600e3).getUTCFullYear()
+  const d = `${nowY - 1}-06-01`
+  assert.equal((await api('POST', '/admin/opening-balance', { amount: 1000, date: d }, 'ann')).status, 403)
+  for (const bad of [{ amount: -5, date: d }, { amount: 'x', date: d }, { amount: 10, date: '2999-01-01' }, { amount: 10, date: 'nope' }]) assert.equal((await api('POST', '/admin/opening-balance', bad, 'admin')).status, 422, JSON.stringify(bad))
+  assert.equal((await api('GET', '/admin/reports', undefined, 'admin')).body.opening_setting.amount, 0)
+  assert.equal((await api('POST', '/admin/opening-balance', { amount: 1000.456, date: d }, 'admin')).body.amount, 1000.46)
+  await api('POST', '/admin/ledger', { kind: 'expense', title: 'Nets', category: 'Other', amount: 100, date: `${nowY - 1}-08-10` }, 'admin')
+  const prev = (await api('GET', `/admin/reports?year=${nowY - 1}`, undefined, 'admin')).body
+  assert.equal(prev.opening_balance, 0); assert.equal(prev.months[4].balance, 0); assert.equal(prev.months[5].balance, 1000.46); assert.equal(prev.months[5].opening_added, 1000.46)
+  assert.equal(prev.closing_balance, 900.46); assert.equal(prev.totals.net, -100) // starting balance is not income
+  const cur = (await api('GET', '/admin/reports', undefined, 'admin')).body
+  assert.equal(cur.opening_balance, 900.46); assert.equal(cur.closing_balance, 900.46); assert.equal(cur.opening_setting.date, d)
+  assert.ok((await api('GET', '/admin/activity', undefined, 'admin')).body.data.some(r => r.action === 'Set the opening balance'))
+})
