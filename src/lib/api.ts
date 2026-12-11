@@ -138,11 +138,11 @@ export const adminTeam = () => call<{ data: AdminPerson[] }>('GET', '/admin/admi
 export const adminAdd = (email: string) => call<{ data: AdminPerson[] }>('POST', '/admin/admins', { email }).then(r => r.data)
 export const adminRemove = (email: string) => call<{ data: AdminPerson[] }>('POST', '/admin/admins/remove', { email }).then(r => r.data)
 
-export interface ReportMonth { month: number; membership: number; events: number; refunds: number; net: number; count: number }
-export interface ReportTx { at: string; month: number; kind: 'membership' | 'event' | 'refund'; name: string; member_no: string | null; what: string; amount: number }
+export interface ReportMonth { month: number; membership: number; events: number; sponsorship: number; refunds: number; spending: number; net: number; count: number }
+export interface ReportTx { at: string; month: number; kind: 'membership' | 'event' | 'sponsorship' | 'refund' | 'spending'; name: string; member_no: string | null; what: string; amount: number }
 export interface Report {
   year: number; years: number[]; months: ReportMonth[]; transactions: ReportTx[]
-  totals: { membership: number; events: number; refunds: number; net: number }
+  totals: { membership: number; events: number; sponsorship: number; refunds: number; spending: number; net: number }
   refunds_owed: { amount: number; count: number }; awaiting_check: { amount: number; count: number }
 }
 export const adminReport = (year?: number) => call<Report>('GET', `/admin/reports${year ? `?year=${year}` : ''}`)
@@ -154,3 +154,9 @@ export const adminSendAnnouncement = (d: { title: string; body: string; audience
 export interface ActivityItem { id: number; at: string; admin: string | null; email: string; action: string; target: string | null; detail: string | null }
 export const adminActivity = (p: { admin?: string; q?: string; before?: number }) =>
   call<{ data: ActivityItem[]; more: boolean; admins: { email: string; name: string | null }[] }>('GET', `/admin/activity?${new URLSearchParams({ ...(p.admin && { admin: p.admin }), ...(p.q && { q: p.q }), ...(p.before && { before: String(p.before) }) })}`)
+
+export interface LedgerEntry { id: number; kind: 'sponsorship' | 'expense'; date: string; title: string; category: string | null; amount: number; note: string | null; by: string | null; created_at: string }
+export interface LedgerInput { kind: 'sponsorship' | 'expense'; title: string; amount: string; date: string; category?: string; note?: string }
+export const adminLedger = (year?: number) => call<{ year: number; years: number[]; data: LedgerEntry[]; categories: string[]; totals: { sponsorship: number; expense: number } }>('GET', `/admin/ledger${year ? `?year=${year}` : ''}`)
+export const adminLedgerSave = (d: LedgerInput, id?: number) => (id ? call<LedgerEntry>('PUT', `/admin/ledger/${id}`, d) : call<LedgerEntry>('POST', '/admin/ledger', d))
+export const adminLedgerDelete = (id: number) => call<LedgerEntry>('POST', `/admin/ledger/${id}/delete`)

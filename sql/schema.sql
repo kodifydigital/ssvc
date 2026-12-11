@@ -145,3 +145,18 @@ create table if not exists admin_log (
   detail text
 );
 create index if not exists admin_log_at_idx on admin_log (id desc);
+
+-- Club money that does not come from members: sponsorship received and money spent on things the club needs.
+create table if not exists ledger (
+  id serial primary key,
+  kind text not null check (kind in ('sponsorship', 'expense')),
+  entry_date date not null,
+  title text not null,
+  category text,
+  amount numeric(12,2) not null check (amount > 0),
+  note text,
+  created_by_name text,
+  created_by_email text,
+  created_at timestamptz not null default now()
+);
+create index if not exists ledger_date_idx on ledger (entry_date desc, id desc);

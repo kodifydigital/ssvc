@@ -31,7 +31,7 @@ before(async () => {
 })
 beforeEach(async () => {
   await handle({ method: 'GET', path: '/payment-settings' }) // ensures schema
-  await lite.exec('truncate users, payments, settings, events, event_registrations, notifications, admin_log, announcements, admins restart identity cascade; alter sequence member_no_seq restart with 1')
+  await lite.exec('truncate users, payments, settings, events, event_registrations, notifications, admin_log, ledger, announcements, admins restart identity cascade; alter sequence member_no_seq restart with 1')
 })
 
 // Valid Malaysian IC for a man born 5 May 1995 in Selangor (12): last digit odd = male.
@@ -511,4 +511,29 @@ test('activity log: records admin actions with who did them; super admin only; f
   const only = (await api('GET', '/admin/activity?admin=bob@x.test', undefined, 'admin')).body
   assert.deepEqual(only.data.map(r => r.action).reverse(), ['Approved membership', 'Cancelled event'])
   assert.equal(log.admins.length, 2)
+})
+
+test('sponsorship and spending: validated, listed, edited, deleted, counted in the monthly report, logged', async () => {
+  await activate('ann', 1)
+  const ymd = (offset = 0) => new Date(Date.now() + 8 * 3600e3 + offset * 86400e3).toISOString().slice(0, 10)
+  const money = { kind: 'sponsorship', title: 'Kedai Sukan Ali', amount: 500, date: ymd() }
+  assert.equal((await api('POST', '/admin/ledger', money, 'ann')).status, 403)
+  for (const bad of [{ ...money, amount: 0 }, { ...money, amount: 'abc' }, { ...money, title: '' }, { ...money, date: ymd(3) }, { ...money, date: '2026-02-31' }, { ...money, kind: 'gift' }, { kind: 'expense', title: 'Balls', amount: 10, date: ymd() }]) // last: no category
+    assert.equal((await api('POST', '/admin/ledger', bad, 'admin')).status, 422, JSON.stringify(bad))
+  const sp = await api('POST', '/admin/ledger', money, 'admin'); assert.equal(sp.status, 201)
+  const ex = await api('POST', '/admin/ledger', { kind: 'expense', title: '10 volleyballs', category: 'Equipment (balls, nets)', amount: 123.456, date: ymd(), note: 'Mikasa' }, 'admin')
+  assert.equal(ex.status, 201); assert.equal(ex.body.amount, 123.46)
+  let list = (await api('GET', '/admin/ledger', undefined, 'admin')).body
+  assert.equal(list.data.length, 2); assert.equal(list.totals.sponsorship, 500); assert.equal(list.totals.expense, 123.46)
+  let rep = (await api('GET', '/admin/reports', undefined, 'admin')).body
+  assert.equal(rep.totals.membership, 50); assert.equal(rep.totals.sponsorship, 500); assert.equal(rep.totals.spending, 123.46); assert.equal(rep.totals.net, 426.54)
+  assert.ok(rep.transactions.some(t => t.kind === 'sponsorship' && t.name === 'Kedai Sukan Ali') && rep.transactions.some(t => t.kind === 'spending' && t.amount === -123.46))
+  const up = await api('PUT', `/admin/ledger/${ex.body.id}`, { title: '10 volleyballs', category: 'Equipment (balls, nets)', amount: 100, date: ymd(-1), kind: 'sponsorship' }, 'admin')
+  assert.equal(up.body.kind, 'expense'); assert.equal(up.body.amount, 100) // type cannot be switched
+  assert.equal((await api('POST', `/admin/ledger/${sp.body.id}/delete`, undefined, 'admin')).status, 200)
+  assert.equal((await api('POST', `/admin/ledger/${sp.body.id}/delete`, undefined, 'admin')).status, 404)
+  rep = (await api('GET', '/admin/reports', undefined, 'admin')).body
+  assert.equal(rep.totals.sponsorship, 0); assert.equal(rep.totals.net, -50)
+  const acts = (await api('GET', '/admin/activity', undefined, 'admin')).body.data.map(r => r.action)
+  for (const a of ['Recorded sponsorship', 'Recorded spending', 'Edited spending', 'Deleted sponsorship']) assert.ok(acts.includes(a), a)
 })

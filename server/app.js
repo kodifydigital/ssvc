@@ -225,9 +225,66 @@ async function sendAnnouncement(req) {
   return { status: 201, body: presentAnnouncement(u) }
 }
 
+// ---- admin: sponsorship and spending -------------------------------------------------------------------------
+export const SPEND_CATEGORIES = ['Equipment (balls, nets)', 'Court / venue rental', 'Jerseys & uniforms', 'Tournament fees', 'Refreshments', 'Transport', 'Printing & marketing', 'Other']
+const LEDGER_COLS = `id, kind, to_char(entry_date, 'YYYY-MM-DD') entry_date, title, category, amount::float amount, note, created_by_name, created_at`
+const presentLedger = l => ({ id: l.id, kind: l.kind, date: l.entry_date, title: l.title, category: l.category, amount: l.amount, note: l.note, by: l.created_by_name, created_at: iso(l.created_at) })
+
+function ledgerInput(b) {
+  const e = {}
+  const kind = b.kind === 'sponsorship' || b.kind === 'expense' ? b.kind : (e.kind = 'Choose sponsorship or expense.', null)
+  const title = String(b.title ?? '').trim()
+  if (title.length < 2 || title.length > 100) e.title = kind === 'sponsorship' ? 'Enter the sponsor name (2 to 100 characters).' : 'Enter what was bought (2 to 100 characters).'
+  const amount = Math.round(num(b.amount) * 100) / 100
+  if (!(amount > 0 && amount <= 10_000_000)) e.amount = 'Enter an amount above 0.'
+  const date = String(b.date ?? '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) e.date = 'Enter a valid date.'
+  else if (date > today()) e.date = 'The date cannot be in the future.'
+  else if (date < '2000-01-01') e.date = 'Enter a valid date.'
+  const note = String(b.note ?? '').trim()
+  if (note.length > 300) e.note = 'Note must be 300 characters or less.'
+  let category = null
+  if (kind === 'expense') { category = SPEND_CATEGORIES.includes(b.category) ? b.category : (e.category = 'Choose a category.', null) }
+  if (Object.keys(e).length) fail(e)
+  return { kind, title, amount, date, note: note || null, category }
+}
+
+async function listLedger(req) {
+  await requireAdmin(req)
+  const nowYear = Number(today().slice(0, 4))
+  const year = Math.min(Math.max(parseInt(req.query?.year, 10) || nowYear, 2000), 2100)
+  const rows = await query(`select ${LEDGER_COLS} from ledger where extract(year from entry_date) = $1 order by entry_date desc, id desc limit 1000`, [year])
+  const yrs = await query('select distinct extract(year from entry_date)::int y from ledger')
+  const sum = k => round2(rows.filter(r => r.kind === k).reduce((a, r) => a + r.amount, 0))
+  return { year, years: [...new Set([nowYear, ...yrs.map(r => r.y)])].sort((a, b) => b - a), data: rows.map(presentLedger), categories: SPEND_CATEGORIES, totals: { sponsorship: sum('sponsorship'), expense: sum('expense') } }
+}
+
+async function createLedger(req) {
+  const admin = await requireAdmin(req)
+  const d = ledgerInput(req.body || {})
+  const [l] = await query(`insert into ledger (kind, entry_date, title, category, amount, note, created_by_name, created_by_email) values ($1,$2,$3,$4,$5,$6,$7,$8) returning ${LEDGER_COLS}`, [d.kind, d.date, d.title, d.category, d.amount, d.note, admin.name, admin.email])
+  return { status: 201, body: presentLedger(l) }
+}
+
+async function updateLedger(req, id) {
+  await requireAdmin(req)
+  const old = await first('select id, kind from ledger where id=$1', [Number(id)])
+  if (!old) throw new HttpError(404, 'Entry not found.')
+  const d = ledgerInput({ ...(req.body || {}), kind: old.kind }) // the type cannot be switched after saving
+  const [l] = await query(`update ledger set entry_date=$2, title=$3, category=$4, amount=$5, note=$6 where id=$1 returning ${LEDGER_COLS}`, [old.id, d.date, d.title, d.category, d.amount, d.note])
+  return presentLedger(l)
+}
+
+async function deleteLedger(req, id) {
+  await requireAdmin(req)
+  const [l] = await query(`delete from ledger where id=$1 returning ${LEDGER_COLS}`, [Number(id)])
+  if (!l) throw new HttpError(404, 'Entry not found.')
+  return presentLedger(l)
+}
+
 // ---- admin: money report ----------------------------------------------------------------------------------
-// Money in = approved membership payments + confirmed event payments (dated when the admin approved them).
-// Money out = event refunds the admin has marked as paid back (dated when marked). Months are Malaysia time.
+// Money in = approved membership payments + confirmed event payments (dated when the admin approved them) + sponsorship (dated as entered).
+// Money out = event refunds marked as paid back (dated when marked) + club spending (dated as entered). Months are Malaysia time.
 async function adminReport(req) {
   await requireAdmin(req)
   const nowYear = Number(new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 4))
@@ -245,10 +302,13 @@ async function adminReport(req) {
       select r.refunded_at, 'refund', u.name, u.member_no, e.title, -r.amount::float
         from event_registrations r join users u on u.id = r.user_id join events e on e.id = r.event_id
         where r.refunded_at is not null and r.amount > 0
+      union all
+      select (l.entry_date::timestamp at time zone 'Asia/Kuala_Lumpur'), case when l.kind = 'sponsorship' then 'sponsorship' else 'spending' end, l.title, null::int, coalesce(l.category, 'Sponsorship'), case when l.kind = 'sponsorship' then l.amount::float else -l.amount::float end
+        from ledger l
     ) t where at_ is not null order by at_ desc`)
   const monthOf = d => { const k = new Date(new Date(d).getTime() + 8 * 3600e3).toISOString(); return { y: Number(k.slice(0, 4)), m: Number(k.slice(5, 7)) } }
   const years = new Set([nowYear])
-  const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, membership: 0, events: 0, refunds: 0, net: 0, count: 0 }))
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, membership: 0, events: 0, sponsorship: 0, refunds: 0, spending: 0, net: 0, count: 0 }))
   const transactions = []
   for (const r of rows) {
     const { y, m } = monthOf(r.at_)
@@ -257,16 +317,18 @@ async function adminReport(req) {
     const mo = months[m - 1]
     if (r.kind === 'membership') mo.membership += r.amount
     else if (r.kind === 'event') mo.events += r.amount
+    else if (r.kind === 'sponsorship') mo.sponsorship += r.amount
+    else if (r.kind === 'spending') mo.spending += -r.amount
     else mo.refunds += -r.amount
     mo.count++
     transactions.push({ at: iso(r.at_), month: m, kind: r.kind, name: r.name, member_no: r.member_no ? 'SSVC' + String(r.member_no).padStart(4, '0') : null, what: r.what, amount: r.amount })
   }
-  for (const mo of months) { mo.membership = round2(mo.membership); mo.events = round2(mo.events); mo.refunds = round2(mo.refunds); mo.net = round2(mo.membership + mo.events - mo.refunds) }
+  for (const mo of months) { for (const k of ['membership', 'events', 'sponsorship', 'refunds', 'spending']) mo[k] = round2(mo[k]); mo.net = round2(mo.membership + mo.events + mo.sponsorship - mo.refunds - mo.spending) }
   const sum = k => round2(months.reduce((a, m) => a + m[k], 0))
   const [owed] = await query(`select coalesce(sum(amount),0)::float v, count(*)::int n from event_registrations where refund_needed and refunded_at is null and amount > 0`)
   const [wait] = await query(`select coalesce(sum(amount),0)::float v, count(*)::int n from event_registrations where status = 'payment_submitted' and amount > 0`)
   return { year, years: [...years].sort((a, b) => b - a), months, transactions,
-    totals: { membership: sum('membership'), events: sum('events'), refunds: sum('refunds'), net: sum('net') },
+    totals: { membership: sum('membership'), events: sum('events'), sponsorship: sum('sponsorship'), refunds: sum('refunds'), spending: sum('spending'), net: sum('net') },
     refunds_owed: { amount: owed.v, count: owed.n }, awaiting_check: { amount: wait.v, count: wait.n } }
 }
 const round2 = n => Math.round(n * 100) / 100
@@ -540,6 +602,10 @@ const routes = [
   ['POST', /^\/admin\/settings$/, saveSettings],
   ['GET', /^\/admin\/stats$/, adminStats],
   ['GET', /^\/admin\/reports$/, adminReport],
+  ['GET', /^\/admin\/ledger$/, listLedger],
+  ['POST', /^\/admin\/ledger$/, createLedger],
+  ['PUT', /^\/admin\/ledger\/(\d+)$/, updateLedger],
+  ['POST', /^\/admin\/ledger\/(\d+)\/delete$/, deleteLedger],
   ['GET', /^\/admin\/announcements$/, listAnnouncements],
   ['GET', /^\/admin\/activity$/, activityLog],
   ['POST', /^\/admin\/announcements$/, sendAnnouncement],
@@ -586,6 +652,9 @@ const AUDIT = [
     return { action: 'Changed payment settings', detail: (b.price !== undefined && b.price !== '' ? `price ${fmtRM(num(b.price))}; ` : '') + ch.filter(k => k !== 'price').join(', ') }
   }],
   ['POST', /^\/admin\/announcements$/, async (r, _ids, out) => ({ action: 'Sent announcement', target: out.body.title, detail: `${out.body.audience === 'active' ? 'Active members' : 'All members'}, ${out.body.recipients} recipients` })],
+  ['POST', /^\/admin\/ledger$/, async (r, _ids, out) => ({ action: out.body.kind === 'sponsorship' ? 'Recorded sponsorship' : 'Recorded spending', target: out.body.title, detail: `${fmtRM(out.body.amount)} on ${out.body.date}${out.body.category ? ', ' + out.body.category : ''}` })],
+  ['PUT', /^\/admin\/ledger\/(\d+)$/, async (r, _ids, out) => ({ action: out.body.kind === 'sponsorship' ? 'Edited sponsorship' : 'Edited spending', target: out.body.title, detail: `${fmtRM(out.body.amount)} on ${out.body.date}` })],
+  ['POST', /^\/admin\/ledger\/(\d+)\/delete$/, async (r, _ids, out) => ({ action: out.body.kind === 'sponsorship' ? 'Deleted sponsorship' : 'Deleted spending', target: out.body.title, detail: `${fmtRM(out.body.amount)} on ${out.body.date}` })],
   ['POST', /^\/admin\/admins$/, async r => ({ action: 'Added an admin', target: String(r.body?.email ?? '').trim().toLowerCase() })],
   ['POST', /^\/admin\/admins\/remove$/, async r => ({ action: 'Removed an admin', target: String(r.body?.email ?? '').trim().toLowerCase() })],
 ]
