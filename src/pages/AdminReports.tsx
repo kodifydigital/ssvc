@@ -22,7 +22,9 @@ export default function AdminReports() {
   const [year, setYear] = useState<number | undefined>()
   const [rep, setRep] = useState<Report | null>(null)
   const [err, setErr] = useState('')
-  const [month, setMonth] = useState(0) // 0 = whole year (for the list only)
+  const [month, setMonth] = useState(0) // month shown in Transactions; 0 = the whole year
+  const [tab, setTab] = useState<'summary' | 'months' | 'transactions' | 'download'>('summary')
+  const [type, setType] = useState<'all' | ReportTx['kind']>('all')
   const [dlYear, setDlYear] = useState(nowYear()) // what to download: a year ...
   const [dlMonth, setDlMonth] = useState(nowMonth()) // ... and one month of it, or 0 for the whole year
   const [dlBusy, setDlBusy] = useState(false)
@@ -75,117 +77,166 @@ export default function AdminReports() {
   }
 
   const t = rep.totals
-  const cards = [
-    ['Membership', t.membership, 'text-gold'], ['Events', t.events, 'text-sky'], ['Sponsorship', t.sponsorship, 'text-emerald-300'],
-    ['Refunds paid back', -t.refunds, 'text-[#ff9a90]'], ['Spending', -t.spending, 'text-[#ff9a90]'], ['Net total', t.net, t.net < 0 ? 'text-[#ff9a90]' : 'text-emerald-300'],
-  ] as const
+  const moneyIn = t.membership + t.events + t.sponsorship, moneyOut = t.refunds + t.spending
+  const goTo = (m: number) => { setMonth(m); setTab('transactions') }
+  const kindCount = (k: ReportTx['kind']) => (rep.transactions.filter(x => (!month || x.month === month) && x.kind === k).length)
+  const list = shown.filter(x => type === 'all' || x.kind === type)
+  const listTotal = list.reduce((a, x) => a + x.amount, 0)
+  const TABS = [['summary', 'Summary'], ['months', 'By month'], ['transactions', 'Transactions'], ['download', 'Download']] as const
+  const pct = (v: number, of: number) => (of > 0 ? Math.round((v / of) * 100) : 0)
+
+  const inRows = [['Membership fees', t.membership, 'bg-gold'], ['Event fees', t.events, 'bg-sky'], ['Sponsorship', t.sponsorship, 'bg-emerald-400']] as const
+  const outRows = [['Refunds paid back', t.refunds, 'bg-spike'], ['Spending', t.spending, 'bg-[#ff9a90]']] as const
+  const Stat = ({ label, value, tone = '' }: { label: string; value: string; tone?: string }) => <div><div className="text-xs text-white/60">{label}</div><div className={`font-display text-2xl ${tone}`}>{value}</div></div>
+  const Breakdown = ({ title, rows, total, tone }: { title: string; rows: readonly (readonly [string, number, string])[]; total: number; tone: string }) => (
+    <section className="card rounded-3xl p-5" aria-label={title}>
+      <div className="mb-4 flex items-baseline justify-between"><h3 className="text-xs font-bold uppercase tracking-widest text-white/60">{title}</h3><span className={`font-display text-2xl ${tone}`}>{rm(total)}</span></div>
+      <ul className="space-y-3.5">
+        {rows.map(([label, v, bar]) => (
+          <li key={label}>
+            <div className="flex justify-between text-sm"><span className="text-white/80">{label}</span><span className="font-bold">{rm(v)}</span></div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${bar}`} style={{ width: `${pct(v, total)}%` }} /></div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-white/65">Payments count when an admin approves them. Sponsorship and spending count on the date you entered. Malaysia time.</p>
-        <Select label="Year" className="w-28" value={String(rep.year)} onChange={v => { setMonth(0); setYear(Number(v)) }} options={rep.years.map(y => ({ value: String(y), label: String(y) }))} />
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        {cards.map(([label, v, color]) => (
-          <div key={label} className="card rounded-2xl p-4"><div className={`font-display text-2xl sm:text-3xl ${color}`}>{rm(v)}</div><div className="mt-1 text-xs text-white/60 sm:text-sm">{label} {rep.year}</div></div>
-        ))}
-      </div>
-
-      <div className="card grid gap-4 rounded-2xl p-4 sm:grid-cols-3 sm:items-center" aria-label="Club balance">
-        <div><div className={`font-display text-2xl sm:text-3xl ${rep.opening_balance < 0 ? 'text-[#ff9a90]' : 'text-white'}`}>{rm(rep.opening_balance)}</div><div className="mt-1 text-xs text-white/60 sm:text-sm">Brought forward from before {rep.year}</div></div>
-        <div><div className={`font-display text-2xl sm:text-3xl ${t.net < 0 ? 'text-[#ff9a90]' : 'text-emerald-300'}`}>{t.net < 0 ? '' : '+'}{rm(t.net)}</div><div className="mt-1 text-xs text-white/60 sm:text-sm">Net during {rep.year}</div></div>
-        <div className="rounded-xl bg-gold/10 p-3 ring-1 ring-gold/30"><div className={`font-display text-3xl sm:text-4xl ${rep.closing_balance < 0 ? 'text-[#ff9a90]' : 'text-gold'}`}>{rm(rep.closing_balance)}</div><div className="mt-1 text-xs text-white/70 sm:text-sm">{rep.year === nowYear() ? 'Balance today' : `Balance at the end of ${rep.year}`}, carried into {rep.year + 1}</div></div>
-      </div>
-
-      <OpeningBalance rep={rep} onSaved={() => { adminReport(year).then(setRep).catch(() => undefined) }} />
-
-      {(rep.refunds_owed.count > 0 || rep.awaiting_check.count > 0) && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {rep.awaiting_check.count > 0 && <div className="rounded-2xl bg-gold/10 p-4 text-sm ring-1 ring-gold/30"><b className="text-gold">{rm(rep.awaiting_check.amount)}</b> in {rep.awaiting_check.count} event payment{rep.awaiting_check.count > 1 ? 's' : ''} still waiting for you to check.</div>}
-          {rep.refunds_owed.count > 0 && <div className="rounded-2xl bg-spike/10 p-4 text-sm ring-1 ring-spike/30"><b className="text-[#ff9a90]">{rm(rep.refunds_owed.amount)}</b> in {rep.refunds_owed.count} refund{rep.refunds_owed.count > 1 ? 's' : ''} still to pay back (mark them in each event's participants).</div>}
+        <div className="flex items-center gap-3"><Select label="Year" className="w-28" value={String(rep.year)} onChange={v => { setMonth(0); setType('all'); setYear(Number(v)) }} options={rep.years.map(y => ({ value: String(y), label: String(y) }))} />
+          <span className="hidden text-sm text-white/55 md:inline">Payments count when approved. Sponsorship and spending count on the date entered.</span></div>
+        <div role="tablist" className="flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-white/[.06] p-1 ring-1 ring-white/10">
+          {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold transition ${tab === k ? 'btn-fire text-white' : 'text-white/70 hover:bg-white/10'}`}>{l}</button>)}
         </div>
+      </div>
+
+      {tab === 'summary' && (
+        <>
+          <section className="rounded-3xl border-t border-gold/50 bg-gradient-to-br from-gold/15 via-white/[.05] to-spike/10 p-5 ring-1 ring-gold/25 sm:p-6" aria-label="Club balance">
+            <div className="text-xs font-bold uppercase tracking-widest text-gold">{rep.year === nowYear() ? 'Club balance today' : `Club balance at the end of ${rep.year}`}</div>
+            <div className={`font-display text-5xl sm:text-6xl ${rep.closing_balance < 0 ? 'text-[#ff9a90]' : 'text-white'}`}>{rm(rep.closing_balance)}</div>
+            <div className="mt-4 grid grid-cols-2 gap-4 border-t border-white/10 pt-4 sm:grid-cols-4">
+              <Stat label={`Brought forward (before ${rep.year})`} value={rm(rep.opening_balance)} />
+              <Stat label="Money in" value={`+${rm(moneyIn)}`} tone="text-emerald-300" />
+              <Stat label="Money out" value={moneyOut ? `-${rm(moneyOut)}` : rm(0)} tone="text-[#ff9a90]" />
+              <Stat label={`Net for ${rep.year}`} value={`${t.net < 0 ? '' : '+'}${rm(t.net)}`} tone={t.net < 0 ? 'text-[#ff9a90]' : 'text-emerald-300'} />
+            </div>
+          </section>
+
+          {(rep.refunds_owed.count > 0 || rep.awaiting_check.count > 0) && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {rep.awaiting_check.count > 0 && <div className="rounded-2xl bg-gold/10 p-4 text-sm ring-1 ring-gold/30"><b className="text-gold">{rm(rep.awaiting_check.amount)}</b> in {rep.awaiting_check.count} event payment{rep.awaiting_check.count > 1 ? 's' : ''} still waiting for you to check.</div>}
+              {rep.refunds_owed.count > 0 && <div className="rounded-2xl bg-spike/10 p-4 text-sm ring-1 ring-spike/30"><b className="text-[#ff9a90]">{rm(rep.refunds_owed.amount)}</b> in {rep.refunds_owed.count} refund{rep.refunds_owed.count > 1 ? 's' : ''} still to pay back (mark them in each event's participants).</div>}
+            </div>
+          )}
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <Breakdown title={`Money in, ${rep.year}`} rows={inRows} total={moneyIn} tone="text-emerald-300" />
+            <Breakdown title={`Money out, ${rep.year}`} rows={outRows} total={moneyOut} tone="text-[#ff9a90]" />
+          </div>
+
+          <section className="card rounded-3xl p-5" aria-label={`Money by month, ${rep.year}`}>
+            <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/70"><span className="font-bold uppercase tracking-widest">Each month</span>
+              <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-sm bg-gold" />Membership</span><span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-sm bg-sky" />Events</span>
+              <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-sm bg-emerald-400" />Sponsorship</span><span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-sm bg-spike" />Money out</span></div>
+            <div className="flex h-44 items-end gap-1 sm:gap-2.5" role="img" aria-label="Bar chart of money in and out per month">
+              {rep.months.map(m => {
+                const inn = m.membership + m.events + m.sponsorship, out = m.refunds + m.spending
+                return (
+                  <button key={m.month} onClick={() => goTo(m.month)} title={`${MONTHS[m.month - 1]}: ${rm(inn)} in, ${rm(out)} out. Tap to see the payments.`}
+                    className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 rounded-lg px-0.5 pt-1 transition hover:bg-white/5">
+                    <div className="flex h-[85%] w-full items-end justify-center gap-0.5">
+                      <div className="flex w-1/2 flex-col justify-end overflow-hidden rounded-t-sm" style={{ height: `${(inn / max) * 100}%`, minHeight: inn > 0 ? 3 : 0 }}>
+                        <div className="bg-emerald-400" style={{ flex: m.sponsorship }} /><div className="bg-sky" style={{ flex: m.events }} /><div className="bg-gold" style={{ flex: m.membership }} />
+                      </div>
+                      <div className="w-1/2 rounded-t-sm bg-spike" style={{ height: `${(out / max) * 100}%`, minHeight: out > 0 ? 3 : 0 }} />
+                    </div>
+                    <span className="text-[10px] font-bold text-white/60 sm:text-xs">{MONTHS[m.month - 1].slice(0, 3)}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-3 text-xs text-white/45">Tap a month to see its payments.</p>
+          </section>
+
+          <OpeningBalance rep={rep} onSaved={() => { adminReport(year).then(setRep).catch(() => undefined) }} />
+        </>
       )}
 
-      <section className="card rounded-3xl p-5" aria-label={`Money by month, ${rep.year}`}>
-        <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/70"><span className="font-bold uppercase tracking-widest">By month</span>
-          <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-sm bg-gold" />Membership</span><span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-sm bg-sky" />Events</span>
-          <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-sm bg-emerald-400" />Sponsorship</span><span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-sm bg-spike" />Money out</span></div>
-        <div className="flex h-44 items-end gap-1 sm:gap-2.5" role="img" aria-label="Bar chart of money in and out per month">
-          {rep.months.map(m => {
-            const inn = m.membership + m.events + m.sponsorship, out = m.refunds + m.spending
-            return (
-              <button key={m.month} onClick={() => setMonth(month === m.month ? 0 : m.month)} title={`${MONTHS[m.month - 1]}: ${rm(inn)} in, ${rm(out)} out`}
-                className={`flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 rounded-lg px-0.5 pt-1 transition hover:bg-white/5 ${month === m.month ? 'bg-white/10' : ''}`}>
-                <div className="flex h-[85%] w-full items-end justify-center gap-0.5">
-                  <div className="flex w-1/2 flex-col justify-end overflow-hidden rounded-t-sm" style={{ height: `${(inn / max) * 100}%`, minHeight: inn > 0 ? 3 : 0 }}>
-                    <div className="bg-emerald-400" style={{ flex: m.sponsorship }} /><div className="bg-sky" style={{ flex: m.events }} /><div className="bg-gold" style={{ flex: m.membership }} />
-                  </div>
-                  <div className="w-1/2 rounded-t-sm bg-spike" style={{ height: `${(out / max) * 100}%`, minHeight: out > 0 ? 3 : 0 }} />
-                </div>
-                <span className="text-[10px] font-bold text-white/60 sm:text-xs">{MONTHS[m.month - 1].slice(0, 3)}</span>
-              </button>
-            )
-          })}
-        </div>
-      </section>
+      {tab === 'months' && (
+        <section className="card overflow-hidden rounded-3xl" aria-label="Month by month">
+          <table className="w-full table-fixed text-left text-sm">
+            <thead className="bg-white/[.04] text-xs uppercase tracking-widest text-white/55">
+              <tr><th className="px-4 py-3 font-bold">Month</th><th className="hidden px-3 py-3 text-right font-bold lg:table-cell">Membership</th><th className="hidden px-3 py-3 text-right font-bold lg:table-cell">Events</th><th className="hidden px-3 py-3 text-right font-bold sm:table-cell">Sponsorship</th><th className="hidden px-3 py-3 text-right font-bold sm:table-cell">Out</th><th className="px-4 py-3 text-right font-bold">Net</th><th className="hidden px-4 py-3 text-right font-bold md:table-cell">Balance</th></tr>
+            </thead>
+            <tbody>
+              {rep.months.map(m => (
+                <tr key={m.month} onClick={() => goTo(m.month)} className={`cursor-pointer border-t border-white/[.07] transition hover:bg-white/[.05] ${m.count ? '' : 'text-white/40'}`}>
+                  <td className="px-4 py-3 font-bold">{MONTHS[m.month - 1]}</td>
+                  <td className="hidden px-3 py-3 text-right lg:table-cell">{rm(m.membership)}</td><td className="hidden px-3 py-3 text-right lg:table-cell">{rm(m.events)}</td>
+                  <td className="hidden px-3 py-3 text-right sm:table-cell">{rm(m.sponsorship)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{m.refunds + m.spending ? rm(-(m.refunds + m.spending)) : '-'}</td>
+                  <td className={`px-4 py-3 text-right font-bold ${m.net < 0 ? 'text-[#ff9a90]' : ''}`}>{rm(m.net)}</td>
+                  <td className={`hidden px-4 py-3 text-right md:table-cell ${m.balance < 0 ? 'text-[#ff9a90]' : 'text-white/80'}`}>{rm(m.balance)}</td>
+                </tr>
+              ))}
+              <tr className="border-t-2 border-white/15 bg-white/[.04] font-bold"><td className="px-4 py-3">Total {rep.year}</td><td className="hidden px-3 py-3 text-right lg:table-cell">{rm(t.membership)}</td><td className="hidden px-3 py-3 text-right lg:table-cell">{rm(t.events)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{rm(t.sponsorship)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{moneyOut ? rm(-moneyOut) : '-'}</td><td className={`px-4 py-3 text-right ${t.net < 0 ? 'text-[#ff9a90]' : 'text-emerald-300'}`}>{rm(t.net)}</td><td className="hidden px-4 py-3 text-right text-gold md:table-cell">{rm(rep.closing_balance)}</td></tr>
+            </tbody>
+          </table>
+          <p className="border-t border-white/[.07] px-4 py-3 text-xs text-white/45">Tap a month to see its payments.</p>
+        </section>
+      )}
 
-      <section className="card overflow-hidden rounded-3xl">
-        <table className="w-full table-fixed text-left text-sm">
-          <thead className="bg-white/[.04] text-xs uppercase tracking-widest text-white/55">
-            <tr><th className="px-4 py-3 font-bold">Month</th><th className="hidden px-3 py-3 text-right font-bold lg:table-cell">Membership</th><th className="hidden px-3 py-3 text-right font-bold lg:table-cell">Events</th><th className="hidden px-3 py-3 text-right font-bold sm:table-cell">Sponsorship</th><th className="hidden px-3 py-3 text-right font-bold sm:table-cell">Out</th><th className="px-4 py-3 text-right font-bold">Net</th><th className="hidden px-4 py-3 text-right font-bold md:table-cell">Balance</th></tr>
-          </thead>
-          <tbody>
-            {rep.months.map(m => (
-              <tr key={m.month} onClick={() => setMonth(month === m.month ? 0 : m.month)} className={`cursor-pointer border-t border-white/[.07] transition hover:bg-white/[.05] ${month === m.month ? 'bg-white/[.08]' : ''} ${m.count ? '' : 'text-white/40'}`}>
-                <td className="px-4 py-3 font-bold">{MONTHS[m.month - 1]}</td>
-                <td className="hidden px-3 py-3 text-right lg:table-cell">{rm(m.membership)}</td><td className="hidden px-3 py-3 text-right lg:table-cell">{rm(m.events)}</td>
-                <td className="hidden px-3 py-3 text-right sm:table-cell">{rm(m.sponsorship)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{m.refunds + m.spending ? rm(-(m.refunds + m.spending)) : '-'}</td>
-                <td className={`px-4 py-3 text-right font-bold ${m.net < 0 ? 'text-[#ff9a90]' : ''}`}>{rm(m.net)}</td>
-                <td className={`hidden px-4 py-3 text-right md:table-cell ${m.balance < 0 ? 'text-[#ff9a90]' : 'text-white/80'}`}>{rm(m.balance)}</td>
-              </tr>
-            ))}
-            <tr className="border-t-2 border-white/15 bg-white/[.04] font-bold"><td className="px-4 py-3">Total {rep.year}</td><td className="hidden px-3 py-3 text-right lg:table-cell">{rm(t.membership)}</td><td className="hidden px-3 py-3 text-right lg:table-cell">{rm(t.events)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{rm(t.sponsorship)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{t.refunds + t.spending ? rm(-(t.refunds + t.spending)) : '-'}</td><td className={`px-4 py-3 text-right ${t.net < 0 ? 'text-[#ff9a90]' : 'text-emerald-300'}`}>{rm(t.net)}</td><td className="hidden px-4 py-3 text-right text-gold md:table-cell">{rm(rep.closing_balance)}</td></tr>
-          </tbody>
-        </table>
-      </section>
-
-      <section className="card rounded-3xl p-5" aria-label="Download a report">
-        <h3 className="font-display text-2xl">DOWNLOAD A REPORT</h3>
-        <p className="mt-1 text-sm text-white/65">A spreadsheet (CSV) with the summary and every payment, sponsorship and spending. Choose one month, or the whole year. Reports can be downloaded for the last 12 months only.</p>
-        <div className="mt-4 flex flex-wrap items-end gap-3">
-          <div className="flex gap-3">
-            <div><span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-white/60">Month</span>
-              <Select label="Month to download" className="w-40" value={String(dlMonth)} onChange={v => setDlMonth(Number(v))}
-                options={[{ value: '0', label: 'Whole year' }, ...allowedMonths(dlYear).map(m => ({ value: String(m), label: MONTHS[m - 1] }))]} /></div>
-            <div><span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-white/60">Year</span>
-              <Select label="Year to download" className="w-28" value={String(dlYear)} onChange={v => { const y = Number(v); setDlYear(y); if (dlMonth && !canDownload(y, dlMonth)) setDlMonth(0) }}
-                options={downloadYears().map(y => ({ value: String(y), label: String(y) }))} /></div>
+      {tab === 'transactions' && (
+        <section className="card overflow-hidden rounded-3xl" aria-label="Transactions">
+          <div className="space-y-3 border-b border-white/[.07] p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Select label="Month" className="w-48" value={String(month)} onChange={v => setMonth(Number(v))} options={[{ value: '0', label: `All of ${rep.year}` }, ...MONTHS.map((n, i) => ({ value: String(i + 1), label: n }))]} />
+              <div className="text-right text-sm text-white/60">{list.length} item{list.length === 1 ? '' : 's'} · <b className={listTotal < 0 ? 'text-[#ff9a90]' : 'text-emerald-300'}>{listTotal > 0 ? '+' : ''}{rm(listTotal)}</b></div>
+            </div>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by type">
+              {([['all', 'All'], ['membership', 'Membership'], ['event', 'Events'], ['sponsorship', 'Sponsorship'], ['refund', 'Refunds'], ['spending', 'Spending']] as const).map(([k, l]) => {
+                const n = k === 'all' ? shown.length : kindCount(k)
+                return <button key={k} onClick={() => setType(k)} aria-pressed={type === k} className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${type === k ? 'bg-gold text-court' : 'bg-white/10 text-white/75 hover:bg-white/20'}`}>{l} <span className="opacity-70">{n}</span></button>
+              })}
+            </div>
           </div>
-          <button onClick={() => void download()} disabled={dlBusy} className="btn-fire inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold disabled:opacity-60">{dlBusy && <Spinner size={16} />}Download {dlMonth ? `${MONTHS[dlMonth - 1]} ${dlYear}` : `${dlYear} (whole year)`}</button>
-        </div>
-        {!dlMonth && allowedMonths(dlYear).length < (dlYear === nowYear() ? nowMonth() : 12) && <p className="mt-3 text-xs text-white/55">For {dlYear}, the whole-year file only includes {allowedMonths(dlYear).map(m => MONTHS[m - 1]).join(', ')}, because older months are outside the 12-month limit.</p>}
-        {!dlMonth && dlYear === nowYear() && <p className="mt-3 text-xs text-white/55">The {dlYear} file covers January to {MONTHS[nowMonth() - 1]}, the months so far.</p>}
-      </section>
+          {list.length === 0 ? <p className="px-5 py-12 text-center text-white/50">Nothing matches.</p> : (
+            <ul className="divide-y divide-white/[.07]">
+              {list.map((x, i) => (
+                <li key={i} className="flex items-center gap-3 px-5 py-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-bold">{x.name} {x.member_no && <span className="ml-1 rounded-full bg-gold/15 px-2 py-0.5 font-mono text-[11px] text-gold">{x.member_no}</span>}</div>
+                    <div className="truncate text-xs text-white/55"><span className={`mr-2 rounded-full px-2 py-0.5 text-[11px] font-bold ${KIND_COLOR[x.kind]}`}>{KIND[x.kind]}</span>{x.what} · {new Date(x.at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', ...(x.kind === 'sponsorship' || x.kind === 'spending' ? {} : { hour: 'numeric', minute: '2-digit' }) })}</div>
+                  </div>
+                  <div className={`shrink-0 font-bold ${x.amount < 0 ? 'text-[#ff9a90]' : 'text-emerald-300'}`}>{x.amount > 0 ? '+' : ''}{rm(x.amount)}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
-      <section className="card overflow-hidden rounded-3xl" aria-label="Transactions">
-        <div className="flex items-center justify-between gap-3 px-5 py-4"><h3 className="font-display text-2xl">{month ? `${MONTHS[month - 1].toUpperCase()} ${rep.year}` : `ALL OF ${rep.year}`}</h3>
-          {month > 0 && <button onClick={() => setMonth(0)} className="text-sm font-bold text-gold hover:underline">Show whole year</button>}</div>
-        {shown.length === 0 ? <p className="border-t border-white/[.07] px-5 py-10 text-center text-white/50">Nothing in this period.</p> : (
-          <ul className="divide-y divide-white/[.07] border-t border-white/[.07]">
-            {shown.map((x, i) => (
-              <li key={i} className="flex items-center gap-3 px-5 py-3">
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-bold">{x.name} {x.member_no && <span className="ml-1 rounded-full bg-gold/15 px-2 py-0.5 font-mono text-[11px] text-gold">{x.member_no}</span>}</div>
-                  <div className="truncate text-xs text-white/55"><span className={`mr-2 rounded-full px-2 py-0.5 text-[11px] font-bold ${KIND_COLOR[x.kind]}`}>{KIND[x.kind]}</span>{x.what} · {new Date(x.at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', ...(x.kind === 'sponsorship' || x.kind === 'spending' ? {} : { hour: 'numeric', minute: '2-digit' }) })}</div>
-                </div>
-                <div className={`shrink-0 font-bold ${x.amount < 0 ? 'text-[#ff9a90]' : 'text-emerald-300'}`}>{x.amount > 0 ? '+' : ''}{rm(x.amount)}</div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {tab === 'download' && (
+        <section className="card rounded-3xl p-5" aria-label="Download a report">
+          <h3 className="font-display text-2xl">DOWNLOAD A REPORT</h3>
+          <p className="mt-1 text-sm text-white/65">A spreadsheet (CSV) with the summary and every payment, sponsorship and spending. Choose one month, or the whole year. Reports can be downloaded for the last 12 months only.</p>
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <div className="flex gap-3">
+              <div><span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-white/60">Month</span>
+                <Select label="Month to download" className="w-40" value={String(dlMonth)} onChange={v => setDlMonth(Number(v))}
+                  options={[{ value: '0', label: 'Whole year' }, ...allowedMonths(dlYear).map(m => ({ value: String(m), label: MONTHS[m - 1] }))]} /></div>
+              <div><span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-white/60">Year</span>
+                <Select label="Year to download" className="w-28" value={String(dlYear)} onChange={v => { const y = Number(v); setDlYear(y); if (dlMonth && !canDownload(y, dlMonth)) setDlMonth(0) }}
+                  options={downloadYears().map(y => ({ value: String(y), label: String(y) }))} /></div>
+            </div>
+            <button onClick={() => void download()} disabled={dlBusy} className="btn-fire inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold disabled:opacity-60">{dlBusy && <Spinner size={16} />}Download {dlMonth ? `${MONTHS[dlMonth - 1]} ${dlYear}` : `${dlYear} (whole year)`}</button>
+          </div>
+          {!dlMonth && allowedMonths(dlYear).length < (dlYear === nowYear() ? nowMonth() : 12) && <p className="mt-3 text-xs text-white/55">For {dlYear}, the whole-year file only includes {allowedMonths(dlYear).map(m => MONTHS[m - 1]).join(', ')}, because older months are outside the 12-month limit.</p>}
+          {!dlMonth && dlYear === nowYear() && <p className="mt-3 text-xs text-white/55">The {dlYear} file covers January to {MONTHS[nowMonth() - 1]}, the months so far.</p>}
+        </section>
+      )}
     </div>
   )
 }
