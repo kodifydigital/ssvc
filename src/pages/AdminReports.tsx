@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { adminReport, type Report, type ReportTx } from '../lib/api'
-import { LoadingBlock } from '../components/Loading'
+import { LoadingBlock, Spinner } from '../components/Loading'
 import Select from '../components/Select'
 import { useAutoRefresh } from '../lib/useAutoRefresh'
 
@@ -11,7 +11,11 @@ const KIND_COLOR: Record<ReportTx['kind'], string> = { membership: 'bg-gold/15 t
 const csv = (v: string | number | null) => `"${String(v ?? '').replace(/"/g, '""')}"`
 const nowMonth = () => Number(new Date(Date.now() + 8 * 3600e3).toISOString().slice(5, 7))
 const nowYear = () => Number(new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 4))
-const startMonth = (r: Report) => (r.year === nowYear() ? nowMonth() : ([...r.months].reverse().find(m => m.count > 0)?.month ?? 12))
+// Downloads cover the last 12 months up to the current month, e.g. in Dec 2026: Dec 2025 to Dec 2026.
+const index = (y: number, m: number) => y * 12 + m
+const canDownload = (y: number, m: number) => index(y, m) <= index(nowYear(), nowMonth()) && index(y, m) >= index(nowYear(), nowMonth()) - 12
+const downloadYears = () => [nowYear(), nowYear() - 1]
+const allowedMonths = (y: number) => MONTHS.map((_, i) => i + 1).filter(m => canDownload(y, m))
 
 /** Money in and out of the club, month by month: membership, events, sponsorship, refunds and spending. */
 export default function AdminReports() {
@@ -19,8 +23,10 @@ export default function AdminReports() {
   const [rep, setRep] = useState<Report | null>(null)
   const [err, setErr] = useState('')
   const [month, setMonth] = useState(0) // 0 = whole year (for the list only)
-  const [dl, setDl] = useState(0) // month to download
-  useEffect(() => { setRep(null); setErr(''); adminReport(year).then(r => { setRep(r); setYear(r.year); setDl(startMonth(r)) }).catch(x => setErr((x as Error).message)) }, [year])
+  const [dlYear, setDlYear] = useState(nowYear()) // what to download: a year ...
+  const [dlMonth, setDlMonth] = useState(nowMonth()) // ... and one month of it, or 0 for the whole year
+  const [dlBusy, setDlBusy] = useState(false)
+  useEffect(() => { setRep(null); setErr(''); adminReport(year).then(r => { setRep(r); setYear(r.year) }).catch(x => setErr((x as Error).message)) }, [year])
   useAutoRefresh(() => adminReport(year).then(setRep).catch(() => undefined), year !== undefined)
 
   const max = useMemo(() => Math.max(1, ...(rep?.months.flatMap(m => [m.membership + m.events + m.sponsorship, m.refunds + m.spending]) ?? [1])), [rep])
@@ -29,24 +35,40 @@ export default function AdminReports() {
   if (err) return <p role="alert" className="rounded-2xl bg-spike/20 p-4 text-spike">{err}</p>
   if (!rep) return <LoadingBlock text="Loading report..." />
 
-  /** One month's statement: a summary, then every payment in that month. */
-  function download() {
-    if (!rep || !dl) return
-    const m = rep.months[dl - 1], tx = rep.transactions.filter(t => t.month === dl).reverse()
-    const row = (...c: (string | number | null)[]) => c.map(csv).join(',')
-    const lines = [
-      row(`SSVC money report - ${MONTHS[dl - 1]} ${rep.year}`), '',
-      row('Summary', 'Amount (RM)'),
-      row('Membership fees', m.membership.toFixed(2)), row('Event fees', m.events.toFixed(2)), row('Sponsorship', m.sponsorship.toFixed(2)),
-      row('Total money in', (m.membership + m.events + m.sponsorship).toFixed(2)),
-      row('Refunds paid back', (-m.refunds).toFixed(2)), row('Spending', (-m.spending).toFixed(2)),
-      row('Total money out', (-(m.refunds + m.spending)).toFixed(2)),
-      row('Net for the month', m.net.toFixed(2)), '',
-      row('Date', 'Type', 'Name', 'Member no.', 'Details', 'Amount (RM)'),
-      ...tx.map(t => row(new Date(t.at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' }), KIND[t.kind], t.name, t.member_no, t.what, t.amount.toFixed(2))),
-    ]
-    const url = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
-    const a = document.createElement('a'); a.href = url; a.download = `ssvc-money-${rep.year}-${String(dl).padStart(2, '0')}-${MONTHS[dl - 1].toLowerCase()}.csv`; a.click(); URL.revokeObjectURL(url)
+  /** A statement for one month, or for a whole year (only the months inside the 12-month download window). */
+  async function download() {
+    if (!rep) return
+    const months = dlMonth ? [dlMonth] : allowedMonths(dlYear)
+    if (!months.length || (dlMonth && !canDownload(dlYear, dlMonth))) return
+    setDlBusy(true)
+    try {
+      const r = dlYear === rep.year ? rep : await adminReport(dlYear)
+      const rows = months.map(m => r.months[m - 1])
+      const sum = (k: 'membership' | 'events' | 'sponsorship' | 'refunds' | 'spending' | 'net') => rows.reduce((a, m) => a + m[k], 0)
+      const tx = r.transactions.filter(x => months.includes(x.month)).reverse()
+      const row = (...c: (string | number | null)[]) => c.map(csv).join(',')
+      const title = dlMonth ? `${MONTHS[dlMonth - 1]} ${dlYear}` : months.length === 12 ? String(dlYear) : `${MONTHS[months[0] - 1]} to ${MONTHS[months[months.length - 1] - 1]} ${dlYear}`
+      const lines = [
+        row(`SSVC money report - ${title}`), '',
+        row('Summary', 'Amount (RM)'),
+        row('Membership fees', sum('membership').toFixed(2)), row('Event fees', sum('events').toFixed(2)), row('Sponsorship', sum('sponsorship').toFixed(2)),
+        row('Total money in', (sum('membership') + sum('events') + sum('sponsorship')).toFixed(2)),
+        row('Refunds paid back', (-sum('refunds')).toFixed(2)), row('Spending', (-sum('spending')).toFixed(2)),
+        row('Total money out', (-(sum('refunds') + sum('spending'))).toFixed(2)),
+        row('Net', sum('net').toFixed(2)), '',
+        ...(months.length > 1 ? [
+          row('Month', 'Membership', 'Events', 'Sponsorship', 'Refunds', 'Spending', 'Net'),
+          ...rows.map(m => row(MONTHS[m.month - 1], m.membership.toFixed(2), m.events.toFixed(2), m.sponsorship.toFixed(2), (-m.refunds).toFixed(2), (-m.spending).toFixed(2), m.net.toFixed(2))), '',
+        ] : []),
+        row('Date', 'Type', 'Name', 'Member no.', 'Details', 'Amount (RM)'),
+        ...tx.map(x => row(new Date(x.at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' }), KIND[x.kind], x.name, x.member_no, x.what, x.amount.toFixed(2))),
+      ]
+      const url = URL.createObjectURL(new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = dlMonth ? `ssvc-money-${dlYear}-${String(dlMonth).padStart(2, '0')}-${MONTHS[dlMonth - 1].toLowerCase()}.csv` : months.length === 12 ? `ssvc-money-${dlYear}-full-year.csv` : `ssvc-money-${dlYear}-${String(months[0]).padStart(2, '0')}-to-${String(months[months.length - 1]).padStart(2, '0')}.csv`
+      link.click(); URL.revokeObjectURL(url)
+    } finally { setDlBusy(false) }
   }
 
   const t = rep.totals
@@ -117,13 +139,22 @@ export default function AdminReports() {
         </table>
       </section>
 
-      <section className="card rounded-3xl p-5" aria-label="Download a monthly report">
-        <h3 className="font-display text-2xl">DOWNLOAD A MONTH</h3>
-        <p className="mt-1 text-sm text-white/65">A spreadsheet (CSV) with the month's summary and every payment, sponsorship and spending in it.</p>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Select label="Month to download" className="w-44" value={String(dl)} onChange={v => setDl(Number(v))} options={MONTHS.map((n, i) => ({ value: String(i + 1), label: `${n} ${rep.year}` }))} />
-          <button onClick={download} disabled={!dl} className="btn-fire rounded-full px-6 py-3 text-sm font-bold disabled:opacity-40">Download {dl ? MONTHS[dl - 1] : ''} CSV</button>
+      <section className="card rounded-3xl p-5" aria-label="Download a report">
+        <h3 className="font-display text-2xl">DOWNLOAD A REPORT</h3>
+        <p className="mt-1 text-sm text-white/65">A spreadsheet (CSV) with the summary and every payment, sponsorship and spending. Choose one month, or the whole year. Reports can be downloaded for the last 12 months only.</p>
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <div className="flex gap-3">
+            <div><span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-white/60">Month</span>
+              <Select label="Month to download" className="w-40" value={String(dlMonth)} onChange={v => setDlMonth(Number(v))}
+                options={[{ value: '0', label: 'Whole year' }, ...allowedMonths(dlYear).map(m => ({ value: String(m), label: MONTHS[m - 1] }))]} /></div>
+            <div><span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-white/60">Year</span>
+              <Select label="Year to download" className="w-28" value={String(dlYear)} onChange={v => { const y = Number(v); setDlYear(y); if (dlMonth && !canDownload(y, dlMonth)) setDlMonth(0) }}
+                options={downloadYears().map(y => ({ value: String(y), label: String(y) }))} /></div>
+          </div>
+          <button onClick={() => void download()} disabled={dlBusy} className="btn-fire inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold disabled:opacity-60">{dlBusy && <Spinner size={16} />}Download {dlMonth ? `${MONTHS[dlMonth - 1]} ${dlYear}` : `${dlYear} (whole year)`}</button>
         </div>
+        {!dlMonth && allowedMonths(dlYear).length < (dlYear === nowYear() ? nowMonth() : 12) && <p className="mt-3 text-xs text-white/55">For {dlYear}, the whole-year file only includes {allowedMonths(dlYear).map(m => MONTHS[m - 1]).join(', ')}, because older months are outside the 12-month limit.</p>}
+        {!dlMonth && dlYear === nowYear() && <p className="mt-3 text-xs text-white/55">The {dlYear} file covers January to {MONTHS[nowMonth() - 1]}, the months so far.</p>}
       </section>
 
       <section className="card overflow-hidden rounded-3xl" aria-label="Transactions">
