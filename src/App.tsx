@@ -17,7 +17,15 @@ import { AdminDashboard, AdminLogin } from './pages/Admin'
 export default function App() {
   const { pathname } = useLocation()
   useEffect(() => {
-    const lenis = new Lenis({ lerp: 0.09 })
+    // Smooth page scrolling, but never take over the mouse wheel from something that scrolls by itself (dropdown lists, menus, panels).
+    const scrollsInside = (node: EventTarget | null) => {
+      for (let el = node instanceof Element ? node : null; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+        const oy = getComputedStyle(el).overflowY
+        if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) return true
+      }
+      return false
+    }
+    const lenis = new Lenis({ lerp: 0.09, prevent: scrollsInside })
     let raf = requestAnimationFrame(function loop(t) { lenis.raf(t); raf = requestAnimationFrame(loop) })
     return () => { cancelAnimationFrame(raf); lenis.destroy() }
   }, [])
