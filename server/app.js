@@ -187,6 +187,52 @@ async function saveSettings(req) {
   return paymentSettings()
 }
 
+// ---- admin: money report ----------------------------------------------------------------------------------
+// Money in = approved membership payments + confirmed event payments (dated when the admin approved them).
+// Money out = event refunds the admin has marked as paid back (dated when marked). Months are Malaysia time.
+async function adminReport(req) {
+  await requireAdmin(req)
+  const nowYear = Number(new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 4))
+  const year = Math.min(Math.max(parseInt(req.query?.year, 10) || nowYear, 2000), 2100)
+  const KL = "at time zone 'Asia/Kuala_Lumpur'"
+  const rows = await query(`
+    select * from (
+      select p.reviewed_at at_, 'membership' kind, u.name, u.member_no, 'Annual membership' what, p.amount::float amount
+        from payments p join users u on u.id = p.user_id where p.status = 'approved' and p.reviewed_at is not null
+      union all
+      select coalesce(r.reviewed_at, r.refunded_at), 'event', u.name, u.member_no, e.title, r.amount::float
+        from event_registrations r join users u on u.id = r.user_id join events e on e.id = r.event_id
+        where r.amount > 0 and ((r.status = 'confirmed' and r.reviewed_at is not null) or (r.refund_needed and coalesce(r.reviewed_at, r.refunded_at) is not null))
+      union all
+      select r.refunded_at, 'refund', u.name, u.member_no, e.title, -r.amount::float
+        from event_registrations r join users u on u.id = r.user_id join events e on e.id = r.event_id
+        where r.refunded_at is not null and r.amount > 0
+    ) t where at_ is not null order by at_ desc`)
+  const monthOf = d => { const k = new Date(new Date(d).getTime() + 8 * 3600e3).toISOString(); return { y: Number(k.slice(0, 4)), m: Number(k.slice(5, 7)) } }
+  const years = new Set([nowYear])
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, membership: 0, events: 0, refunds: 0, net: 0, count: 0 }))
+  const transactions = []
+  for (const r of rows) {
+    const { y, m } = monthOf(r.at_)
+    years.add(y)
+    if (y !== year) continue
+    const mo = months[m - 1]
+    if (r.kind === 'membership') mo.membership += r.amount
+    else if (r.kind === 'event') mo.events += r.amount
+    else mo.refunds += -r.amount
+    mo.count++
+    transactions.push({ at: iso(r.at_), month: m, kind: r.kind, name: r.name, member_no: r.member_no ? 'SSVC' + String(r.member_no).padStart(4, '0') : null, what: r.what, amount: r.amount })
+  }
+  for (const mo of months) { mo.membership = round2(mo.membership); mo.events = round2(mo.events); mo.refunds = round2(mo.refunds); mo.net = round2(mo.membership + mo.events - mo.refunds) }
+  const sum = k => round2(months.reduce((a, m) => a + m[k], 0))
+  const [owed] = await query(`select coalesce(sum(amount),0)::float v, count(*)::int n from event_registrations where refund_needed and refunded_at is null and amount > 0`)
+  const [wait] = await query(`select coalesce(sum(amount),0)::float v, count(*)::int n from event_registrations where status = 'payment_submitted' and amount > 0`)
+  return { year, years: [...years].sort((a, b) => b - a), months, transactions,
+    totals: { membership: sum('membership'), events: sum('events'), refunds: sum('refunds'), net: sum('net') },
+    refunds_owed: { amount: owed.v, count: owed.n }, awaiting_check: { amount: wait.v, count: wait.n } }
+}
+const round2 = n => Math.round(n * 100) / 100
+
 // ---- admin: members -------------------------------------------------------------------------------------
 async function adminStats(req) {
   await requireAdmin(req)
@@ -440,6 +486,7 @@ const routes = [
   ['POST', /^\/events\/(\d+)\/pay$/, eventAction(ev.submitPayment)],
   ['POST', /^\/admin\/settings$/, saveSettings],
   ['GET', /^\/admin\/stats$/, adminStats],
+  ['GET', /^\/admin\/reports$/, adminReport],
   ['GET', /^\/admin\/members$/, adminMembers],
   ['POST', /^\/admin\/members\/(\d+)\/approve$/, adminApprove],
   ['POST', /^\/admin\/members\/(\d+)\/reject$/, adminReject],

@@ -407,3 +407,25 @@ test('admin members list records which admin approved each member', async () => 
   await api('POST', `/admin/members/${a.id}/approve`, undefined, 'admin') // approved again, by the super admin this time
   assert.equal((await api('GET', '/admin/members', undefined, 'admin')).body.data.find(r => r.email === 'ann@x.test').approved_by.email, 'admin@ssvc.test')
 })
+
+test('monthly money report: membership + event income, refunds, per month, admin only', async () => {
+  const a = await activate('ann', 1); await activate('bob', 2)
+  const e = await newEvent({ capacity: 5, fee: 10 })
+  for (const w of ['ann', 'bob']) { await api('POST', `/events/${e.id}/join`, undefined, w); await api('POST', `/events/${e.id}/pay`, undefined, w) }
+  const regs = (await api('GET', `/admin/events/${e.id}/registrations`, undefined, 'admin')).body
+  for (const r of regs) await api('POST', `/admin/registrations/${r.id}/approve`, undefined, 'admin')
+  assert.equal((await api('GET', '/admin/reports', undefined, 'ann')).status, 403)
+  let rep = (await api('GET', '/admin/reports', undefined, 'admin')).body
+  assert.equal(rep.totals.membership, 100); assert.equal(rep.totals.events, 20); assert.equal(rep.totals.refunds, 0); assert.equal(rep.totals.net, 120)
+  const m = new Date(Date.now() + 8 * 3600e3).getUTCMonth()
+  assert.equal(rep.months[m].net, 120); assert.equal(rep.months[m].count, 4); assert.equal(rep.transactions.length, 4)
+  // Ann withdraws after paying: refund is owed, then settled
+  await api('POST', `/events/${e.id}/leave`, undefined, 'ann')
+  rep = (await api('GET', '/admin/reports', undefined, 'admin')).body
+  assert.equal(rep.totals.events, 20); assert.equal(rep.refunds_owed.amount, 10); assert.equal(rep.totals.net, 120)
+  const annReg = regs.find(r => r.member.name === a.name)
+  await api('POST', `/admin/registrations/${annReg.id}/refunded`, undefined, 'admin')
+  rep = (await api('GET', '/admin/reports', undefined, 'admin')).body
+  assert.equal(rep.totals.refunds, 10); assert.equal(rep.totals.net, 110); assert.equal(rep.refunds_owed.count, 0)
+  assert.equal((await api('GET', '/admin/reports?year=2001', undefined, 'admin')).body.totals.net, 0)
+})

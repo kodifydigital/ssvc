@@ -134,3 +134,12 @@ export interface AdminPerson { email: string; super: boolean; name: string | nul
 export const adminTeam = () => call<{ data: AdminPerson[] }>('GET', '/admin/admins').then(r => r.data)
 export const adminAdd = (email: string) => call<{ data: AdminPerson[] }>('POST', '/admin/admins', { email }).then(r => r.data)
 export const adminRemove = (email: string) => call<{ data: AdminPerson[] }>('POST', '/admin/admins/remove', { email }).then(r => r.data)
+
+export interface ReportMonth { month: number; membership: number; events: number; refunds: number; net: number; count: number }
+export interface ReportTx { at: string; month: number; kind: 'membership' | 'event' | 'refund'; name: string; member_no: string | null; what: string; amount: number }
+export interface Report {
+  year: number; years: number[]; months: ReportMonth[]; transactions: ReportTx[]
+  totals: { membership: number; events: number; refunds: number; net: number }
+  refunds_owed: { amount: number; count: number }; awaiting_check: { amount: number; count: number }
+}
+export const adminReport = (year?: number) => call<Report>('GET', `/admin/reports${year ? `?year=${year}` : ''}`)
