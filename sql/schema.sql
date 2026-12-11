@@ -115,3 +115,7 @@ update users u set approved_by = p.reviewed_by, approved_at = p.reviewed_at, app
 
 -- Attendance: null = not marked yet, true = came, false = did not come (only for confirmed places, marked by an admin).
 alter table event_registrations add column if not exists attended boolean;
+
+-- Renewal reminders: remember which membership end date each notice was sent for, so every notice goes out once.
+alter table users add column if not exists renewal_notice_for date;
+alter table users add column if not exists expired_notice_for date;

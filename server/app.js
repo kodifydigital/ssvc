@@ -260,6 +260,7 @@ async function adminMembers(req) {
   const where = [`role='member'`, '$1::date is not null'], p = [today()]
   if (status === 'active') where.push(`status='active' and membership_ends_at >= $1`)
   else if (status === 'expired') where.push(`status='active' and membership_ends_at < $1`)
+  else if (status === 'expiring') where.push(`status='active' and membership_ends_at >= $1 and membership_ends_at <= $1::date + 30`)
   else if (['pending_payment', 'awaiting_approval', 'rejected'].includes(status)) { p.push(status); where.push(`status=$${p.length}`) }
   if (q) { p.push(`%${String(q).toLowerCase()}%`); where.push(`(lower(name) like $${p.length} or lower(email) like $${p.length} or lower(coalesce(phone,'')) like $${p.length} or lower('SSVC' || lpad(coalesce(member_no, 0)::text, 4, '0')) like $${p.length})`) }
   const rows = await query(`select u.*, (select count(*) from event_registrations r where r.user_id = u.id and r.attended)::int attended_count from users u where ${where.join(' and ').replace(/\b(role|status|membership_ends_at|name|email|phone|member_no)\b/g, 'u.$1')} order by u.id desc limit 200`, p)

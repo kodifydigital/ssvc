@@ -5,7 +5,7 @@
 //  - After the deadline a freed place is held for the next person for PROMOTION_WINDOW_HOURS.
 import { tx as rawTx, HttpError } from './db.js'
 import { queuePush, withOutbox } from './push.js'
-import { dayOf, deadlineFor, fmtWhen, PROMOTION_WINDOW_HOURS } from './time.js'
+import { dayOf, deadlineFor, fmtWhen, PROMOTION_WINDOW_HOURS, today } from './time.js'
 
 export const HOLDING = ['reserved', 'payment_submitted', 'confirmed']
 const HOLD_SQL = `('reserved','payment_submitted','confirmed')`
@@ -183,6 +183,7 @@ export async function syncAll() {
   const open = await query(`select id from events where status='published' and starts_at > now()`)
   for (const e of open) await sync(e.id)
   await remindAll().catch(() => undefined)
+  await remindRenewals().catch(() => undefined)
   return open.length
 }
 
@@ -203,4 +204,37 @@ export const remindAll = () => withOutbox(async () => {
     queuePush(d.user_id, { title, body, url: '/events' })
   }
   return due.length
+})
+
+export const RENEWAL_NOTICE_DAYS = 14
+
+/**
+ * Membership renewal notices (each sent once per membership year):
+ *  - within 14 days before the membership ends: "ends on <date>"
+ *  - after it has ended (up to a week later): "expired, renew to keep joining events"
+ */
+export const remindRenewals = () => withOutbox(async () => {
+  const { query } = await import('./db.js')
+  const t = today()
+  const ending = await query(`update users set renewal_notice_for = membership_ends_at
+    where role = 'member' and status = 'active' and membership_ends_at >= $1::date and membership_ends_at <= $1::date + $2::int
+      and renewal_notice_for is distinct from membership_ends_at
+    returning id, to_char(membership_ends_at, 'FMDD FMMon YYYY') ends`, [t, RENEWAL_NOTICE_DAYS])
+  for (const u of ending) {
+    const title = 'Your SSVC membership ends soon'
+    const body = `Your membership is valid until ${u.ends}. Once it ends, open the app and renew to keep joining events.`
+    await query('insert into notifications (user_id,kind,title,body) values ($1,$2,$3,$4)', [u.id, 'renewal_soon', title, body])
+    queuePush(u.id, { title, body, url: '/status' })
+  }
+  const ended = await query(`update users set expired_notice_for = membership_ends_at
+    where role = 'member' and status = 'active' and membership_ends_at < $1::date and membership_ends_at >= $1::date - 7
+      and expired_notice_for is distinct from membership_ends_at
+    returning id`, [t])
+  for (const u of ended) {
+    const title = 'Your SSVC membership has expired'
+    const body = 'Renew in the app to keep joining club events.'
+    await query('insert into notifications (user_id,kind,title,body) values ($1,$2,$3,$4)', [u.id, 'renewal_expired', title, body])
+    queuePush(u.id, { title, body, url: '/status' })
+  }
+  return { ending: ending.length, ended: ended.length }
 })

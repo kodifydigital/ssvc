@@ -48,7 +48,7 @@ export function AdminDashboard() {
   const { user } = useMe()
   const [tab, setTab] = useState<'review' | 'all' | 'events' | 'reports' | 'settings' | 'admins'>('review')
   const [q, setQ] = useState('')
-  const [filter, setFilter] = useState<Status | 'all'>('all')
+  const [filter, setFilter] = useState<Status | 'all' | 'expiring'>('all')
   const [stats, setStats] = useState<Stats | null>(null)
   const [pending, setPending] = useState<Member[]>([])
   const [list, setList] = useState<Member[] | null>(null)
@@ -198,7 +198,7 @@ export function AdminDashboard() {
         <div>
           <div className="mb-4 flex flex-wrap gap-3">
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, member no., email or phone" className="input max-w-sm" />
-            <Select label="Filter by status" value={filter} onChange={setFilter} className="w-full sm:w-56" options={[{ value: 'all', label: 'All statuses' }, ...(Object.keys(LABEL) as Status[]).map(k => ({ value: k, label: LABEL[k] }))]} />
+            <Select label="Filter by status" value={filter} onChange={setFilter} className="w-full sm:w-56" options={[{ value: 'all', label: 'All statuses' }, { value: 'expiring', label: 'Expiring in 30 days' }, ...(Object.keys(LABEL) as Status[]).map(k => ({ value: k, label: LABEL[k] }))]} />
           </div>
           <div className="overflow-hidden rounded-3xl border-t border-gold/30 bg-gradient-to-br from-white/[.06] to-spike/[.07] ring-1 ring-white/10">
             <div className="flex items-center justify-between border-b border-white/10 px-5 py-3 text-xs font-bold uppercase tracking-widest text-white/50">

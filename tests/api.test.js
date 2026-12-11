@@ -450,3 +450,27 @@ test('attendance: admin marks confirmed members once the event has started; memb
   assert.equal(list.find(m => m.id === r2.member.id).events_attended, 0)
   assert.equal((await api('POST', `/admin/registrations/${r1.id}/attendance`, { attended: null }, 'admin')).body.attended, null) // untick
 })
+
+test('renewal notices: once when 14 days from the end, once after it ends, never for far-off or long-expired members', async () => {
+  const { remindRenewals } = await import('../server/events.js')
+  IDS.dan = { clerkId: 'c_dan', email: 'dan@x.test', name: 'Dan' }
+  const [a, b, c, d] = [await activate('ann', 1), await activate('bob', 2), await activate('cat', 3), await activate('dan', 4)]
+  const set = (id, days) => query(`update users set membership_ends_at = (now() at time zone 'Asia/Kuala_Lumpur')::date + $2::int where id = $1`, [id, days])
+  await set(a.id, 10); await set(b.id, 60); await set(c.id, -2); await set(d.id, -30)
+  const kinds = async who => (await api('GET', '/notifications', undefined, who)).body.items.map(i => i.kind).filter(k => k.startsWith('renewal'))
+  assert.deepEqual(await remindRenewals(), { ending: 1, ended: 1 })
+  assert.deepEqual(await remindRenewals(), { ending: 0, ended: 0 }) // never twice
+  assert.deepEqual(await kinds('ann'), ['renewal_soon']); assert.deepEqual(await kinds('bob'), [])
+  assert.deepEqual(await kinds('cat'), ['renewal_expired']); assert.deepEqual(await kinds('dan'), [])
+  await set(a.id, 365) // renewed for another year, then nearing the end again: a fresh notice
+  await set(a.id, 5)
+  assert.deepEqual(await remindRenewals(), { ending: 1, ended: 0 })
+  delete IDS.dan
+})
+
+test('admin can list members whose membership ends within 30 days', async () => {
+  const [a, b] = [await activate('ann', 1), await activate('bob', 2)]
+  await query(`update users set membership_ends_at = (now() at time zone 'Asia/Kuala_Lumpur')::date + 20 where id = $1`, [a.id])
+  const rows = (await api('GET', '/admin/members?status=expiring', undefined, 'admin')).body.data
+  assert.deepEqual(rows.map(r => r.id), [a.id]); assert.ok(b.id)
+})
