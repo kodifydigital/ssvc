@@ -308,11 +308,13 @@ async function adminReport(req) {
     ) t where at_ is not null order by at_ desc`)
   const monthOf = d => { const k = new Date(new Date(d).getTime() + 8 * 3600e3).toISOString(); return { y: Number(k.slice(0, 4)), m: Number(k.slice(5, 7)) } }
   const years = new Set([nowYear])
-  const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, membership: 0, events: 0, sponsorship: 0, refunds: 0, spending: 0, net: 0, count: 0 }))
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, membership: 0, events: 0, sponsorship: 0, refunds: 0, spending: 0, net: 0, balance: 0, count: 0 }))
   const transactions = []
+  let opening = 0 // everything earned and spent in earlier years is carried into this one
   for (const r of rows) {
     const { y, m } = monthOf(r.at_)
     years.add(y)
+    if (y < year) opening += r.amount
     if (y !== year) continue
     const mo = months[m - 1]
     if (r.kind === 'membership') mo.membership += r.amount
@@ -324,10 +326,13 @@ async function adminReport(req) {
     transactions.push({ at: iso(r.at_), month: m, kind: r.kind, name: r.name, member_no: r.member_no ? 'SSVC' + String(r.member_no).padStart(4, '0') : null, what: r.what, amount: r.amount })
   }
   for (const mo of months) { for (const k of ['membership', 'events', 'sponsorship', 'refunds', 'spending']) mo[k] = round2(mo[k]); mo.net = round2(mo.membership + mo.events + mo.sponsorship - mo.refunds - mo.spending) }
+  opening = round2(opening)
+  let run = opening
+  for (const mo of months) { run = round2(run + mo.net); mo.balance = run }
   const sum = k => round2(months.reduce((a, m) => a + m[k], 0))
   const [owed] = await query(`select coalesce(sum(amount),0)::float v, count(*)::int n from event_registrations where refund_needed and refunded_at is null and amount > 0`)
   const [wait] = await query(`select coalesce(sum(amount),0)::float v, count(*)::int n from event_registrations where status = 'payment_submitted' and amount > 0`)
-  return { year, years: [...years].sort((a, b) => b - a), months, transactions,
+  return { year, years: [...years].sort((a, b) => b - a), months, transactions, opening_balance: opening, closing_balance: run,
     totals: { membership: sum('membership'), events: sum('events'), sponsorship: sum('sponsorship'), refunds: sum('refunds'), spending: sum('spending'), net: sum('net') },
     refunds_owed: { amount: owed.v, count: owed.n }, awaiting_check: { amount: wait.v, count: wait.n } }
 }

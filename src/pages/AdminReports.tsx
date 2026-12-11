@@ -55,10 +55,11 @@ export default function AdminReports() {
         row('Total money in', (sum('membership') + sum('events') + sum('sponsorship')).toFixed(2)),
         row('Refunds paid back', (-sum('refunds')).toFixed(2)), row('Spending', (-sum('spending')).toFixed(2)),
         row('Total money out', (-(sum('refunds') + sum('spending'))).toFixed(2)),
-        row('Net', sum('net').toFixed(2)), '',
+        row('Net', sum('net').toFixed(2)),
+        row('Balance brought forward', (rows[0].balance - rows[0].net).toFixed(2)), row('Balance carried forward', rows[rows.length - 1].balance.toFixed(2)), '',
         ...(months.length > 1 ? [
-          row('Month', 'Membership', 'Events', 'Sponsorship', 'Refunds', 'Spending', 'Net'),
-          ...rows.map(m => row(MONTHS[m.month - 1], m.membership.toFixed(2), m.events.toFixed(2), m.sponsorship.toFixed(2), (-m.refunds).toFixed(2), (-m.spending).toFixed(2), m.net.toFixed(2))), '',
+          row('Month', 'Membership', 'Events', 'Sponsorship', 'Refunds', 'Spending', 'Net', 'Balance at month end'),
+          ...rows.map(m => row(MONTHS[m.month - 1], m.membership.toFixed(2), m.events.toFixed(2), m.sponsorship.toFixed(2), (-m.refunds).toFixed(2), (-m.spending).toFixed(2), m.net.toFixed(2), m.balance.toFixed(2))), '',
         ] : []),
         row('Date', 'Type', 'Name', 'Member no.', 'Details', 'Amount (RM)'),
         ...tx.map(x => row(new Date(x.at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' }), KIND[x.kind], x.name, x.member_no, x.what, x.amount.toFixed(2))),
@@ -88,6 +89,12 @@ export default function AdminReports() {
         {cards.map(([label, v, color]) => (
           <div key={label} className="card rounded-2xl p-4"><div className={`font-display text-2xl sm:text-3xl ${color}`}>{rm(v)}</div><div className="mt-1 text-xs text-white/60 sm:text-sm">{label} {rep.year}</div></div>
         ))}
+      </div>
+
+      <div className="card grid gap-4 rounded-2xl p-4 sm:grid-cols-3 sm:items-center" aria-label="Club balance">
+        <div><div className={`font-display text-2xl sm:text-3xl ${rep.opening_balance < 0 ? 'text-[#ff9a90]' : 'text-white'}`}>{rm(rep.opening_balance)}</div><div className="mt-1 text-xs text-white/60 sm:text-sm">Brought forward from before {rep.year}</div></div>
+        <div><div className={`font-display text-2xl sm:text-3xl ${t.net < 0 ? 'text-[#ff9a90]' : 'text-emerald-300'}`}>{t.net < 0 ? '' : '+'}{rm(t.net)}</div><div className="mt-1 text-xs text-white/60 sm:text-sm">Net during {rep.year}</div></div>
+        <div className="rounded-xl bg-gold/10 p-3 ring-1 ring-gold/30"><div className={`font-display text-3xl sm:text-4xl ${rep.closing_balance < 0 ? 'text-[#ff9a90]' : 'text-gold'}`}>{rm(rep.closing_balance)}</div><div className="mt-1 text-xs text-white/70 sm:text-sm">{rep.year === nowYear() ? 'Balance today' : `Balance at the end of ${rep.year}`}, carried into {rep.year + 1}</div></div>
       </div>
 
       {(rep.refunds_owed.count > 0 || rep.awaiting_check.count > 0) && (
@@ -123,7 +130,7 @@ export default function AdminReports() {
       <section className="card overflow-hidden rounded-3xl">
         <table className="w-full table-fixed text-left text-sm">
           <thead className="bg-white/[.04] text-xs uppercase tracking-widest text-white/55">
-            <tr><th className="px-4 py-3 font-bold">Month</th><th className="hidden px-3 py-3 text-right font-bold lg:table-cell">Membership</th><th className="hidden px-3 py-3 text-right font-bold lg:table-cell">Events</th><th className="hidden px-3 py-3 text-right font-bold sm:table-cell">Sponsorship</th><th className="hidden px-3 py-3 text-right font-bold sm:table-cell">Out</th><th className="px-4 py-3 text-right font-bold">Net</th></tr>
+            <tr><th className="px-4 py-3 font-bold">Month</th><th className="hidden px-3 py-3 text-right font-bold lg:table-cell">Membership</th><th className="hidden px-3 py-3 text-right font-bold lg:table-cell">Events</th><th className="hidden px-3 py-3 text-right font-bold sm:table-cell">Sponsorship</th><th className="hidden px-3 py-3 text-right font-bold sm:table-cell">Out</th><th className="px-4 py-3 text-right font-bold">Net</th><th className="hidden px-4 py-3 text-right font-bold md:table-cell">Balance</th></tr>
           </thead>
           <tbody>
             {rep.months.map(m => (
@@ -132,9 +139,10 @@ export default function AdminReports() {
                 <td className="hidden px-3 py-3 text-right lg:table-cell">{rm(m.membership)}</td><td className="hidden px-3 py-3 text-right lg:table-cell">{rm(m.events)}</td>
                 <td className="hidden px-3 py-3 text-right sm:table-cell">{rm(m.sponsorship)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{m.refunds + m.spending ? rm(-(m.refunds + m.spending)) : '-'}</td>
                 <td className={`px-4 py-3 text-right font-bold ${m.net < 0 ? 'text-[#ff9a90]' : ''}`}>{rm(m.net)}</td>
+                <td className={`hidden px-4 py-3 text-right md:table-cell ${m.balance < 0 ? 'text-[#ff9a90]' : 'text-white/80'}`}>{rm(m.balance)}</td>
               </tr>
             ))}
-            <tr className="border-t-2 border-white/15 bg-white/[.04] font-bold"><td className="px-4 py-3">Total {rep.year}</td><td className="hidden px-3 py-3 text-right lg:table-cell">{rm(t.membership)}</td><td className="hidden px-3 py-3 text-right lg:table-cell">{rm(t.events)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{rm(t.sponsorship)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{t.refunds + t.spending ? rm(-(t.refunds + t.spending)) : '-'}</td><td className={`px-4 py-3 text-right ${t.net < 0 ? 'text-[#ff9a90]' : 'text-emerald-300'}`}>{rm(t.net)}</td></tr>
+            <tr className="border-t-2 border-white/15 bg-white/[.04] font-bold"><td className="px-4 py-3">Total {rep.year}</td><td className="hidden px-3 py-3 text-right lg:table-cell">{rm(t.membership)}</td><td className="hidden px-3 py-3 text-right lg:table-cell">{rm(t.events)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{rm(t.sponsorship)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{t.refunds + t.spending ? rm(-(t.refunds + t.spending)) : '-'}</td><td className={`px-4 py-3 text-right ${t.net < 0 ? 'text-[#ff9a90]' : 'text-emerald-300'}`}>{rm(t.net)}</td><td className="hidden px-4 py-3 text-right text-gold md:table-cell">{rm(rep.closing_balance)}</td></tr>
           </tbody>
         </table>
       </section>

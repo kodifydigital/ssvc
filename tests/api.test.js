@@ -537,3 +537,19 @@ test('sponsorship and spending: validated, listed, edited, deleted, counted in t
   const acts = (await api('GET', '/admin/activity', undefined, 'admin')).body.data.map(r => r.action)
   for (const a of ['Recorded sponsorship', 'Recorded spending', 'Edited spending', 'Deleted sponsorship']) assert.ok(acts.includes(a), a)
 })
+
+test('report balance is carried over from earlier years and runs month by month', async () => {
+  const ymd = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  const nowY = new Date(Date.now() + 8 * 3600e3).getUTCFullYear()
+  await api('POST', '/admin/ledger', { kind: 'sponsorship', title: 'Old sponsor', amount: 500, date: ymd(nowY - 2, 6, 10) }, 'admin')
+  await api('POST', '/admin/ledger', { kind: 'expense', title: 'Old nets', category: 'Other', amount: 120, date: ymd(nowY - 1, 3, 5) }, 'admin')
+  await api('POST', '/admin/ledger', { kind: 'sponsorship', title: 'Last year sponsor', amount: 200, date: ymd(nowY - 1, 11, 20) }, 'admin')
+  await api('POST', '/admin/ledger', { kind: 'expense', title: 'This year balls', category: 'Other', amount: 50, date: ymd(nowY, 1, 2) }, 'admin')
+  const get = async y => (await api('GET', `/admin/reports?year=${y}`, undefined, 'admin')).body
+  const a = await get(nowY - 2), b = await get(nowY - 1), c = await get(nowY)
+  assert.equal(a.opening_balance, 0); assert.equal(a.closing_balance, 500)
+  assert.equal(b.opening_balance, 500); assert.equal(b.closing_balance, 580) // 500 - 120 + 200
+  assert.equal(b.months[2].balance, 380); assert.equal(b.months[10].balance, 580); assert.equal(b.months[0].balance, 500)
+  assert.equal(c.opening_balance, 580); assert.equal(c.months[0].balance, 530); assert.equal(c.closing_balance, 530)
+  assert.equal(c.totals.net, -50) // the year's own net is unchanged by the carry-over
+})
