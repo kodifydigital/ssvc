@@ -179,3 +179,12 @@ alter table admins enable row level security;
 alter table announcements enable row level security;
 alter table admin_log enable row level security;
 alter table ledger enable row level security;
+
+-- Rate limiting: one counter per (who, kind of request, minute).
+create table if not exists rate_limits (
+  key text not null,
+  window_start timestamptz not null,
+  hits int not null default 0,
+  primary key (key, window_start)
+);
+alter table rate_limits enable row level security;

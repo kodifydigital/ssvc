@@ -756,9 +756,32 @@ async function activityLog(req) {
 }
 
 /** req = { method, path ('/me'), headers, query, body }. Returns { status, body }. */
+// ---- Rate limiting -------------------------------------------------------------------------------------------
+// Counted per client IP and per minute, stored in the database (every request may land on a different server instance).
+// Actions that write or cost something are held to a tighter limit than plain reading. If counting fails, the request goes ahead.
+// Generous on purpose: several members on the same venue wifi share one IP address.
+const LIMIT_READ = 300, LIMIT_WRITE = 60, LIMIT_SENSITIVE = 20
+const SENSITIVE = [/^\/register$/, /^\/payments$/, /^\/events\/\d+\/(join|pay)$/, /^\/me\/consent$/, /^\/me\/export$/, /^\/admin\/announcements$/]
+const clientIp = req => String(req.headers?.['x-forwarded-for'] || req.headers?.['x-real-ip'] || '').split(',')[0].trim() || 'unknown'
+async function rateLimit(req) {
+  const sensitive = SENSITIVE.some(r => r.test(req.path))
+  const kind = sensitive ? 's' : req.method === 'GET' ? 'r' : 'w'
+  const max = sensitive ? LIMIT_SENSITIVE : kind === 'r' ? LIMIT_READ : LIMIT_WRITE
+  try {
+    const [row] = await query(`insert into rate_limits (key, window_start, hits)
+      values ($1, to_timestamp(floor(extract(epoch from now()) / 60) * 60), 1)
+      on conflict (key, window_start) do update set hits = rate_limits.hits + 1 returning hits`, [clientIp(req) + '|' + kind])
+    if (Math.random() < 0.01) await query(`delete from rate_limits where window_start < now() - interval '1 hour'`)
+    if (row.hits > max) throw new HttpError(429, 'Too many requests. Please wait a minute and try again.')
+  } catch (e) { if (e instanceof HttpError) throw e; console.error('rate limit check failed', e.message) }
+}
+
+export const rateLimitSettings = { LIMIT_READ, LIMIT_WRITE, LIMIT_SENSITIVE }
+
 export async function handle(req) {
   try {
     await ensureSchema()
+    await rateLimit(req)
     let pathMatched = false
     for (const [method, re, fn] of routes) {
       const m = re.exec(req.path)

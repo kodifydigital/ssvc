@@ -31,7 +31,7 @@ before(async () => {
 })
 beforeEach(async () => {
   await handle({ method: 'GET', path: '/payment-settings' }) // ensures schema
-  await lite.exec('truncate users, payments, settings, events, event_registrations, notifications, admin_log, ledger, announcements, admins restart identity cascade; alter sequence member_no_seq restart with 1')
+  await lite.exec('truncate users, payments, settings, events, event_registrations, notifications, admin_log, ledger, announcements, admins, rate_limits restart identity cascade; alter sequence member_no_seq restart with 1')
 })
 
 // Valid Malaysian IC for a man born 5 May 1995 in Selangor (12): last digit odd = male.
@@ -595,4 +595,16 @@ test('PDPA: consent is required to register and recorded; re-consent; own data e
   assert.equal(pub.price, 55); assert.equal(pub.bank_name, null); assert.equal(pub.account_name, null); assert.equal(pub.note, null); assert.deepEqual(pub.whatsapp, [])
   const priv = (await api('GET', '/payment-settings', undefined, 'ann')).body
   assert.equal(priv.bank_name, 'Maybank'); assert.equal(priv.whatsapp.length, 1)
+})
+
+test('rate limit: too many requests from one IP get 429, per kind, and other IPs are unaffected', async () => {
+  const { rateLimitSettings: L } = await import('../server/app.js')
+  const call = (method, path, ip) => handle({ method, path, headers: { 'x-forwarded-for': ip + ', 10.0.0.1' }, query: {}, body: {} })
+  for (let i = 0; i < L.LIMIT_SENSITIVE; i++) assert.notEqual((await call('POST', '/register', '1.1.1.1')).status, 429)
+  const blocked = await call('POST', '/register', '1.1.1.1')
+  assert.equal(blocked.status, 429); assert.match(blocked.body.message, /Too many requests/)
+  assert.notEqual((await call('POST', '/register', '2.2.2.2')).status, 429) // another person
+  assert.notEqual((await call('GET', '/payment-settings', '1.1.1.1')).status, 429) // reading has its own, higher allowance
+  await query('truncate rate_limits')
+  assert.notEqual((await call('POST', '/register', '1.1.1.1')).status, 429) // a new minute starts fresh
 })
