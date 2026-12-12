@@ -1,7 +1,8 @@
 // All API routes in one place. api/[...path].js (Vercel) calls handle(); tests call it directly.
 import { query, tx, ensureSchema, HttpError } from './db.js'
-import { currentUser, requireUser, requireMember, requireAdmin, requireSuperAdmin, isSuperEmail, adminEmails } from './auth.js'
+import { currentUser, identity, requireUser, requireMember, requireAdmin, requireSuperAdmin, isSuperEmail, adminEmails } from './auth.js'
 import * as ev from './events.js'
+import { CONSENT_VERSION } from './legal.js'
 import { publicKey, pushToMembers, pushToUsers, queuePush, withOutbox } from './push.js'
 import { icProblem, nameProblem, normalizePhone, phoneProblem, textProblem, birthdayProblem } from './validate.js'
 import { addMonths, dayOf, deadlineFor, fmtWhen, parseClubTime, today } from './time.js'
@@ -40,7 +41,7 @@ async function presentUser(u) {
     plan: u.plan, status: effectiveStatus(u), ic_number: u.ic_number, has_played: u.has_played, positions: u.positions ?? [],
     played_tournament: u.played_tournament, other_club_experience: u.other_club_experience, join_reason: u.join_reason,
     ready_training: u.ready_training, ready_tournament: u.ready_tournament,
-    membership_starts_at: u.membership_starts_at, membership_ends_at: u.membership_ends_at,
+    membership_starts_at: u.membership_starts_at, membership_ends_at: u.membership_ends_at, consent_version: u.consent_version ?? null,
     payment: p ? { reference: null, proof_url: null, note: p.note, status: p.status } : null,
   }
 }
@@ -123,6 +124,7 @@ async function register(req) {
   if (d.ready_training === null) e.ready_training = 'Please answer about training.'
   if (d.ready_tournament === null) e.ready_tournament = 'Please answer about tournaments.'
   if (bool(b.agreed_rules) !== true) e.agreed_rules = 'You must agree to the club rules.'
+  if (bool(b.consent) !== true) e.consent = 'You must agree to the Privacy Policy and Terms & Conditions to register.'
   if (phoneProblem(d.phone)) e.phone = phoneProblem(d.phone)
   if (!['Male', 'Female'].includes(d.gender)) e.gender = 'Choose a gender.'
   if (birthdayProblem(d.birthday)) e.birthday = birthdayProblem(d.birthday)
@@ -136,14 +138,14 @@ async function register(req) {
     // An admin joining the club as a member: the same account gets a member profile.
     const [m] = await query(`update users set name=$2,phone=$3,gender=$4,birthday=$5,plan='yearly',ic_number=$6,has_played=$7,positions=$8,played_tournament=$9,
         other_club_experience=$10,join_reason=$11,ready_training=$12,ready_tournament=$13,agreed_rules=true,role='member',status='pending_payment',
-        membership_starts_at=null,membership_ends_at=null where id=$1 returning *`, [existing.id, ...vals])
+        membership_starts_at=null,membership_ends_at=null,consent_version=$14,consent_at=now() where id=$1 returning *`, [existing.id, ...vals, CONSENT_VERSION])
     return { status: 201, body: { user: { ...(await presentUser(m)), admin: true, super: isSuperEmail(m.email) } } }
   }
   const [u] = await query(`insert into users (clerk_id,name,email,phone,gender,birthday,plan,ic_number,has_played,positions,played_tournament,
-      other_club_experience,join_reason,ready_training,ready_tournament,agreed_rules)
-    values ($1,$2,$3,$4,$5,$6,'yearly',$7,$8,$9,$10,$11,$12,$13,$14,true) returning *`,
+      other_club_experience,join_reason,ready_training,ready_tournament,agreed_rules,consent_version,consent_at)
+    values ($1,$2,$3,$4,$5,$6,'yearly',$7,$8,$9,$10,$11,$12,$13,$14,true,$15,now()) returning *`,
   [id.clerkId, d.name.replace(/\s+/g, ' '), id.email, normalizePhone(d.phone), d.gender, d.birthday, ic, d.has_played, JSON.stringify(d.positions), d.played_tournament,
-    d.other_club_experience, d.join_reason, d.ready_training, d.ready_tournament])
+    d.other_club_experience, d.join_reason, d.ready_training, d.ready_tournament, CONSENT_VERSION])
   return { status: 201, body: { user: await presentUser(u) } }
 }
 
@@ -156,7 +158,43 @@ async function submitMembershipPayment(req) {
   return { status: 201, body: { user: await presentUser(n) } }
 }
 
-async function paymentSettings() {
+// ---- PDPA: consent and a member's own data ---------------------------------------------------------------
+async function acceptConsent(req) {
+  const u = await requireMember(req)
+  if (bool(req.body?.consent) !== true) fail({ consent: 'You must agree to continue.' })
+  const [n] = await query('update users set consent_version=$2, consent_at=now() where id=$1 returning *', [u.id, CONSENT_VERSION])
+  return { user: await presentUser(n) }
+}
+
+/** Everything the club holds about the signed-in member, as a download (the right to access your own data). */
+async function exportMyData(req) {
+  const u = await requireMember(req)
+  const [payments, regs, notices, devices] = await Promise.all([
+    query('select plan, amount::float amount, status, note, created_at, reviewed_at from payments where user_id=$1 order by id', [u.id]),
+    query(`select e.title event, e.starts_at, r.status, r.amount::float amount, r.attended, r.refund_needed, r.refunded_at from event_registrations r join events e on e.id=r.event_id where r.user_id=$1 order by r.id`, [u.id]),
+    query('select title, body, created_at from notifications where user_id=$1 order by id', [u.id]),
+    query('select count(*)::int n from push_subscriptions where user_id=$1', [u.id]),
+  ])
+  return {
+    exported_at: new Date().toISOString(), club: 'Shrimp Spikers Volleyball Club (SSVC)', consent: { version: u.consent_version, agreed_at: iso(u.consent_at) },
+    profile: { member_no: u.member_no ? 'SSVC' + String(u.member_no).padStart(4, '0') : null, name: u.name, email: u.email, phone: u.phone, ic_number: u.ic_number, birthday: u.birthday, gender: u.gender,
+      has_played_volleyball: u.has_played, positions: u.positions ?? [], played_tournament: u.played_tournament, other_club_experience: u.other_club_experience, join_reason: u.join_reason,
+      ready_for_training: u.ready_training, ready_for_tournaments: u.ready_tournament, status: effectiveStatus(u), membership_starts_at: u.membership_starts_at, membership_ends_at: u.membership_ends_at, registered_at: iso(u.created_at) },
+    membership_payments: payments.map(p => ({ ...p, created_at: iso(p.created_at), reviewed_at: iso(p.reviewed_at) })),
+    event_registrations: regs.map(r => ({ ...r, starts_at: iso(r.starts_at), refunded_at: iso(r.refunded_at) })),
+    notifications: notices.map(n => ({ ...n, created_at: iso(n.created_at) })),
+    phones_with_push_alerts: devices[0].n,
+  }
+}
+
+// Anyone may see the membership price (the landing page shows it). Bank details, the QR and WhatsApp links are for signed-in people only.
+async function paymentSettings(req) {
+  let signedIn = true
+  try { await identity(req) } catch { signedIn = false }
+  if (!signedIn) return { qr_url: null, bank_name: null, account_name: null, note: null, price: await membershipPrice(), whatsapp_slots: [], whatsapp: [] }
+  return fullPaymentSettings()
+}
+async function fullPaymentSettings() {
   const slots = []
   for (const n of [1, 2]) slots.push({ label: await getSetting(`whatsapp_${n}_label`), url: await getSetting(`whatsapp_${n}_url`) })
   return {
@@ -191,7 +229,7 @@ async function saveSettings(req) {
   if (b.price !== undefined && b.price !== '' && b.price !== null) await putSetting('membership_price', String(num(b.price)))
   if (b.qr) await putSetting('payment_qr', b.qr)
   else if (bool(b.remove_qr)) await putSetting('payment_qr', null)
-  return paymentSettings()
+  return fullPaymentSettings()
 }
 
 // ---- admin: announcements ---------------------------------------------------------------------------------
@@ -616,6 +654,8 @@ async function pushUnsubscribe(req) {
 // ---- router ---------------------------------------------------------------------------------------------
 const routes = [
   ['GET', /^\/payment-settings$/, paymentSettings],
+  ['POST', /^\/me\/consent$/, acceptConsent],
+  ['GET', /^\/me\/export$/, exportMyData],
   ['GET', /^\/me$/, me],
   ['POST', /^\/register$/, register],
   ['POST', /^\/payments$/, submitMembershipPayment],

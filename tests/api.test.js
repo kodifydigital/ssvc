@@ -39,7 +39,7 @@ const ic = n => `95050512${String(n).padStart(3, '0')}1`
 const nm = n => `MEMBER ${String.fromCharCode(64 + n)}${String.fromCharCode(64 + n)}X`
 const profile = (n, extra = {}) => ({
   name: nm(n), ic_number: ic(n), has_played: true, positions: ['Setter'], played_tournament: false,
-  other_club_experience: 'none', join_reason: 'fun', ready_training: true, ready_tournament: true, agreed_rules: true,
+  other_club_experience: 'none', join_reason: 'fun', ready_training: true, ready_tournament: true, agreed_rules: true, consent: true,
   phone: '012-3456789', gender: 'Male', birthday: '1995-05-05', ...extra,
 })
 async function signUp(who, n) {
@@ -568,4 +568,31 @@ test('opening balance: counts from its date, carried into later years, validated
   const cur = (await api('GET', '/admin/reports', undefined, 'admin')).body
   assert.equal(cur.opening_balance, 900.46); assert.equal(cur.closing_balance, 900.46); assert.equal(cur.opening_setting.date, d)
   assert.ok((await api('GET', '/admin/activity', undefined, 'admin')).body.data.some(r => r.action === 'Set the opening balance'))
+})
+
+test('PDPA: consent is required to register and recorded; re-consent; own data export; public settings are limited', async () => {
+  const { CONSENT_VERSION } = await import('../server/legal.js')
+  const bad = await api('POST', '/register', profile(1, { consent: false }), 'ann')
+  assert.equal(bad.status, 422); assert.ok(bad.body.errors.consent)
+  assert.equal((await api('POST', '/register', { ...profile(1), consent: undefined }, 'ann')).status, 422)
+  const u = await signUp('ann', 1)
+  assert.equal(u.consent_version, CONSENT_VERSION)
+  const [row] = await query('select consent_version, consent_at from users where id=$1', [u.id]); assert.ok(row.consent_at)
+  // an older agreement (before the texts changed) can be renewed
+  await query(`update users set consent_version='2020-01-01' where id=$1`, [u.id])
+  assert.equal((await api('GET', '/me', undefined, 'ann')).body.user.consent_version, '2020-01-01')
+  assert.equal((await api('POST', '/me/consent', { consent: false }, 'ann')).status, 422)
+  assert.equal((await api('POST', '/me/consent', { consent: true }, 'ann')).body.user.consent_version, CONSENT_VERSION)
+  assert.equal((await api('POST', '/me/consent', { consent: true }, 'admin')).status, 403) // no member profile: nothing to consent for
+  // access to own data
+  await api('POST', '/payments', undefined, 'ann')
+  const ex = await api('GET', '/me/export', undefined, 'ann')
+  assert.equal(ex.status, 200); assert.equal(ex.body.profile.email, 'ann@x.test'); assert.equal(ex.body.profile.ic_number, u.ic_number); assert.equal(ex.body.membership_payments.length, 1)
+  assert.ok(!JSON.stringify(ex.body).includes('clerk_id')); assert.equal((await api('GET', '/me/export', undefined, null)).status, 401)
+  // signed-out visitors only see the price
+  await api('POST', '/admin/settings', { price: 55, bank_name: 'Maybank', account_name: 'SSVC', note: 'secret note', whatsapp_1_url: 'https://wa.me/60123456789', whatsapp_1_label: 'Admin' }, 'admin')
+  const pub = (await api('GET', '/payment-settings', undefined, null)).body
+  assert.equal(pub.price, 55); assert.equal(pub.bank_name, null); assert.equal(pub.account_name, null); assert.equal(pub.note, null); assert.deepEqual(pub.whatsapp, [])
+  const priv = (await api('GET', '/payment-settings', undefined, 'ann')).body
+  assert.equal(priv.bank_name, 'Maybank'); assert.equal(priv.whatsapp.length, 1)
 })

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Route, Routes, useLocation } from 'react-router-dom'
+import { Link, Route, Routes, useLocation } from 'react-router-dom'
 import Lenis from 'lenis'
 import Nav from './components/Nav'
 import PushPrompt from './components/PushPrompt'
@@ -12,6 +12,8 @@ import Events from './pages/Events'
 import Profile from './pages/Profile'
 import ForgotPassword from './pages/ForgotPassword'
 import Notifications from './pages/Notifications'
+import Legal from './pages/Legal'
+import ConsentGate from './components/ConsentGate'
 import { AdminDashboard, AdminLogin } from './pages/Admin'
 
 export default function App() {
@@ -35,6 +37,7 @@ export default function App() {
       {!pathname.startsWith('/admin') && <Nav />}
       {!pathname.startsWith('/admin') && <PushPrompt />}
       {!pathname.startsWith('/admin') && <InstallBanner />}
+      {!pathname.startsWith('/admin') && pathname !== '/privacy' && pathname !== '/terms' && <ConsentGate />}
       {pathname === '/' && <ScrollBall />}
       <Routes>
         <Route path="/" element={<Landing />} />
@@ -45,10 +48,19 @@ export default function App() {
         <Route path="/events" element={<Events />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/notifications" element={<Notifications />} />
+        <Route path="/privacy" element={<Legal kind="privacy" />} />
+        <Route path="/terms" element={<Legal kind="terms" />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminDashboard />} />
       </Routes>
+      {!pathname.startsWith('/admin') && (
+        <footer className="px-5 pb-8 pt-2 text-center text-xs text-white/45">
+          &copy; {new Date().getFullYear()} Shrimp Spikers Volleyball Club
+          <span className="mx-2">&middot;</span><Link to="/privacy" className="hover:text-gold hover:underline">Privacy Notice</Link>
+          <span className="mx-2">&middot;</span><Link to="/terms" className="hover:text-gold hover:underline">Terms &amp; Conditions</Link>
+        </footer>
+      )}
     </>
   )
 }

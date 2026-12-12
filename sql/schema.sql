@@ -160,3 +160,22 @@ create table if not exists ledger (
   created_at timestamptz not null default now()
 );
 create index if not exists ledger_date_idx on ledger (entry_date desc, id desc);
+
+-- PDPA consent: which version of the Privacy Policy / Terms the member agreed to, and when.
+alter table users add column if not exists consent_version text;
+alter table users add column if not exists consent_at timestamptz;
+
+-- Defence in depth: row level security is on for every table with no policies, so any database role other than the app's own
+-- owner role (for example a read-only role or a database "Data API") can read and change nothing. The app itself connects
+-- from the server only, as the owner role, and enforces who may see what in its API.
+alter table users enable row level security;
+alter table payments enable row level security;
+alter table settings enable row level security;
+alter table events enable row level security;
+alter table event_registrations enable row level security;
+alter table notifications enable row level security;
+alter table push_subscriptions enable row level security;
+alter table admins enable row level security;
+alter table announcements enable row level security;
+alter table admin_log enable row level security;
+alter table ledger enable row level security;

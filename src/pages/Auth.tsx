@@ -9,6 +9,7 @@ import { fmtMoney } from '../lib/format'
 import { PageLoading } from '../components/Loading'
 import LoginSwitch from '../components/LoginSwitch'
 import PasswordSignUp from '../components/PasswordSignUp'
+import ConsentBox from '../components/ConsentBox'
 import RefreshOverlay from '../components/RefreshOverlay'
 import { birthdayProblem, formatIc, icBirthday, icGender, icProblem, nameProblem, phoneProblem, textProblem } from '../../server/validate.js'
 
@@ -56,7 +57,7 @@ function Choice({ label, value, onChange, options }: { label: string; value: boo
 interface Data {
   name: string; ic: string; birthday: string; phone: string; gender: string
   hasPlayed?: boolean; positions: string[]; playedTournament?: boolean; otherClub: string
-  reason: string; readyTraining?: boolean; readyTournament?: boolean; agree?: boolean
+  consent?: boolean; reason: string; readyTraining?: boolean; readyTournament?: boolean; agree?: boolean
 }
 
 const STEPS = ['Maklumat Peribadi', 'Maklumat Sukan', 'Maklumat Keahlian']
@@ -114,6 +115,7 @@ function ProfileForm() {
       if (t) return t
       if (d.readyTraining === undefined || d.readyTournament === undefined || d.agree === undefined) return 'Please answer all the questions.'
       if (!d.agree) return 'You need to agree to follow the club rules to become a member.'
+      if (!d.consent) return 'Please tick the box to agree to the Privacy Notice and Terms & Conditions.'
     }
     return ''
   }
@@ -129,7 +131,7 @@ function ProfileForm() {
       await register({
         name: d.name.trim(), ic_number: icDigits, birthday: d.birthday, phone: d.phone, gender: d.gender,
         has_played: d.hasPlayed, positions: d.positions, played_tournament: d.playedTournament, other_club_experience: d.otherClub.trim(),
-        join_reason: d.reason.trim(), ready_training: d.readyTraining, ready_tournament: d.readyTournament, agreed_rules: d.agree,
+        join_reason: d.reason.trim(), ready_training: d.readyTraining, ready_tournament: d.readyTournament, agreed_rules: d.agree, consent: d.consent === true,
       })
       nav('/status')
     } catch (x) {
@@ -223,6 +225,7 @@ function ProfileForm() {
           </>
         )}
 
+        {step === 2 && <ConsentBox checked={d.consent === true} onChange={v => set('consent', v)} error={!!err && !d.consent} />}
         <p className="text-xs text-white/45">Segala maklumat yang diberikan akan digunakan untuk urusan rasmi kelab sahaja.</p>
         {err && <p role="alert" className="rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
 

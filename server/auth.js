@@ -19,6 +19,8 @@ let resolver = async req => {
   }
   const u = await clerkClient().users.getUser(sub)
   const primary = u.emailAddresses.find(e => e.id === u.primaryEmailAddressId) || u.emailAddresses[0]
+  // Admin rights follow the email address, so only an address Clerk has verified (by emailed code) is trusted.
+  if (!primary || primary.verification?.status !== 'verified') return null
   return {
     clerkId: sub, email: (primary?.emailAddress || '').toLowerCase(),
     name: [u.firstName, u.lastName].filter(Boolean).join(' ') || primary?.emailAddress || 'Member',

@@ -4,6 +4,7 @@ import { useSignUp } from '@clerk/react/legacy'
 import { passwordCheck } from '../../server/validate.js'
 import { Spinner } from './Loading'
 import PasswordField from './PasswordField'
+import ConsentBox from './ConsentBox'
 
 /** Clerk's own message for an API error, if there is one. */
 const clerkMessage = (x: unknown) => {
@@ -27,6 +28,7 @@ export default function PasswordSignUp() {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [info, setInfo] = useState('')
+  const [agreed, setAgreed] = useState(false)
 
   const check = passwordCheck(password, { email })
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())
@@ -34,7 +36,7 @@ export default function PasswordSignUp() {
   async function submit(e: FormEvent) {
     e.preventDefault()
     setTouched(true); setErr('')
-    if (!isLoaded || !emailOk || !check.ok) return
+    if (!isLoaded || !emailOk || !check.ok || !agreed) return
     setBusy(true)
     try {
       await signUp.create({ emailAddress: email.trim().toLowerCase(), password })
@@ -85,6 +87,7 @@ export default function PasswordSignUp() {
       {err === 'EXISTS' ? (
         <p role="alert" className="rounded-xl bg-gold/15 px-4 py-3 text-sm text-white/90 ring-1 ring-gold/40">This email already has an SSVC account, so you do not need to sign up again. <Link to="/login" className="font-bold text-gold hover:underline">Log in</Link> and choose <b>Member</b> or <b>Admin</b>. Forgot the password? <Link to="/forgot-password" className="font-bold text-gold hover:underline">Reset it</Link>.</p>
       ) : err && <p role="alert" className="rounded-xl bg-spike/20 px-4 py-2 text-sm text-spike">{err}</p>}
+      <ConsentBox checked={agreed} onChange={setAgreed} error={touched} />
       <div id="clerk-captcha" />
       <button disabled={busy || !isLoaded} className="btn-fire flex w-full items-center justify-center gap-2 rounded-full py-3.5 font-bold disabled:opacity-60">{busy && <Spinner size={16} />}Continue</button>
       <p className="text-center text-sm text-white/65">Already have an account? <Link to="/login" className="font-bold text-gold hover:underline">Sign in</Link></p>

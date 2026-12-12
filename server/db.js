@@ -11,7 +11,7 @@ let pool = null
 
 function pgAdapter() {
   if (!process.env.DATABASE_URL) throw new HttpError(500, 'DATABASE_URL is not set')
-  pool ||= new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3, ssl: { rejectUnauthorized: false } })
+  pool ||= new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3, ssl: { rejectUnauthorized: true } })
   return {
     query: async (text, params = []) => (await pool.query(text, params)).rows,
     tx: async fn => {

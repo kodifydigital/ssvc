@@ -6,6 +6,7 @@ import { useManualRefresh } from './useAutoRefresh'
 export type Status = 'pending_payment' | 'awaiting_approval' | 'active' | 'expired' | 'rejected'
 
 export interface Member {
+  consent_version?: string | null
   approved_by?: { name: string; email: string; at: string } | null
   events_attended?: number; attendance?: { attended: number; marked: number }
   id: number; admin?: boolean; super?: boolean; member_no: string | null; name: string; email: string; phone: string; gender: string; birthday: string
@@ -49,6 +50,8 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
 }
 
 /** Creates the club profile for the signed-in Clerk user (the 3-step registration form). */
+export const acceptConsent = () => call<{ user: Member }>('POST', '/me/consent', { consent: true }).then(r => r.user)
+export const exportMyData = () => call<Record<string, unknown>>('GET', '/me/export')
 export const register = (d: Record<string, unknown>) => call<{ user: Member }>('POST', '/register', d).then(r => r.user)
 
 /** Playing positions offered by the club's registration form (same list as the API). */
