@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { confirmDialog } from '../components/Dialog'
 import { Link, Navigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import PaymentPanel, { WhatsAppLinks, usePaymentSettings } from '../components/PaymentPanel'
@@ -21,8 +22,8 @@ function EventCard({ ev, cfg, onChange }: { ev: EventItem; cfg: PaymentSettings;
     try { onChange(await fn()) } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
   }
 
-  const leave = (paid: boolean) => {
-    if (paid && !window.confirm('You have already paid. The admin will refund you if you leave. Leave this event?')) return
+  const leave = async (paid: boolean) => {
+    if (paid && !await confirmDialog({ tone: 'danger', title: 'Leave this event?', subject: ev.title, message: 'You have already paid. The admin will refund you if you leave.', confirmLabel: 'Leave event', cancelLabel: 'Stay' })) return
     void run(() => leaveEvent(ev.id))
   }
 

@@ -18,7 +18,7 @@ export default function ConsentGate() {
   }
   return (
     <div className="fixed inset-0 z-[90] flex items-end justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm sm:items-center" role="dialog" aria-modal="true" aria-label="Privacy Notice and Terms">
-      <div className="my-auto w-full max-w-lg rounded-3xl bg-court-2 p-6 ring-1 ring-gold/30">
+      <div className="my-auto w-full max-w-lg rounded-[2rem] border-t-2 border-gold/60 bg-court-2 p-6 ring-1 ring-white/10">
         <h2 className="font-display text-3xl">PRIVACY NOTICE &amp; TERMS</h2>
         <p className="mt-2 text-sm text-white/75">{user.consent_version ? 'We updated our Privacy Notice and Terms & Conditions.' : 'To follow the Personal Data Protection Act (PDPA), we need your agreement to our Privacy Notice and Terms & Conditions.'} Please read and agree to keep using SSVC.</p>
         <p className="mt-1 text-sm text-white/55">{user.consent_version ? 'Kami telah mengemas kini Notis Privasi dan Terma & Syarat kami.' : 'Untuk mematuhi PDPA, kami memerlukan persetujuan anda terhadap Notis Privasi dan Terma & Syarat kami.'}</p>

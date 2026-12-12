@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { confirmDialog, askDialog } from '../components/Dialog'
 import {
   adminAttendance, adminCancelEvent, adminCreateEvent, adminEvents, adminRegAction, adminRegistrations, adminUpdateEvent,
   type EventInput, type EventItem, type RegStatus, type Registration,
@@ -60,8 +61,9 @@ function Participants({ ev, onChanged }: { ev: EventItem; onChanged: () => void 
   async function act(r: Registration, action: 'approve' | 'reject' | 'remove' | 'refunded') {
     setErr('')
     let note: string | undefined
-    if (action === 'reject') { const n = window.prompt(`Reject ${r.member.name}'s payment? Note for the member (optional):`); if (n === null) return; note = n.trim() || undefined }
-    if (action === 'remove' && !window.confirm(`Remove ${r.member.name} from this event?${r.refund_needed || r.status === 'confirmed' || r.status === 'payment_submitted' ? ' They have paid, so a refund will be flagged.' : ''}`)) return
+    const who = { subject: r.member.name, subjectNote: r.member.email }
+    if (action === 'reject') { const n = await askDialog({ ...who, tone: 'danger', title: 'Reject this payment?', message: 'They are told the payment could not be verified.', confirmLabel: 'Reject payment', input: { label: 'Note for the member', optional: true } }); if (n === null) return; note = n || undefined }
+    if (action === 'remove' && !await confirmDialog({ ...who, tone: 'danger', title: 'Remove from this event?', confirmLabel: 'Remove', message: r.refund_needed || r.status === 'confirmed' || r.status === 'payment_submitted' ? 'They have paid, so a refund will be flagged.' : 'They lose their place.' })) return
     try { await adminRegAction(r.id, action, note); load(); onChanged() } catch (x) { setErr((x as Error).message) }
   }
 
@@ -140,7 +142,7 @@ export default function AdminEvents({ onChanged }: { onChanged: () => unknown })
   const EMPTY = { upcoming: 'No upcoming events. Create one above.', history: 'No past events yet.', cancelled: 'No cancelled events.' }
 
   async function cancel(ev: EventItem) {
-    if (!window.confirm(`Cancel "${ev.title}"? Everyone who signed up is notified, and anyone who paid is flagged for a refund.`)) return
+    if (!await confirmDialog({ tone: 'danger', title: 'Cancel this event?', subject: ev.title, message: 'Everyone who signed up is notified, and anyone who paid is flagged for a refund.', confirmLabel: 'Cancel event', cancelLabel: 'Keep event' })) return
     try { await adminCancelEvent(ev.id); refresh() } catch (x) { setErr((x as Error).message) }
   }
 

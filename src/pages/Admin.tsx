@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { confirmDialog, askDialog } from '../components/Dialog'
 import { SignIn } from '@clerk/react'
 import { clerkAppearance } from '../lib/clerk'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
@@ -91,14 +92,20 @@ export function AdminDashboard() {
   async function act(m: Member, kind: 'approve' | 'reject') {
     setErr('')
     try {
+      const who = { subject: m.name, subjectNote: [m.member_no, m.email].filter(Boolean).join(' · ') }
       if (kind === 'approve') {
-        if (m.status !== 'awaiting_approval' && !window.confirm(`Mark ${m.name} as paid and approve? Their 12 months start today.`)) return
+        const review = m.status === 'awaiting_approval'
+        if (!await confirmDialog({ ...who, tone: 'success', title: review ? 'Approve this member?' : 'Mark as paid and approve?', confirmLabel: review ? 'Approve member' : 'Mark as paid',
+          message: review ? 'Their 12 months start today and they are notified. Make sure you have checked their payment.' : 'No payment was submitted through the app. Use this only if you received the money another way. Their 12 months start today.' })) return
         await adminApprove(m.id)
       }
       else {
-        const note = window.prompt(`Reject ${m.name}'s payment? Optional note for the member:`)
+        const revoke = m.status === 'active'
+        const note = await askDialog({ ...who, tone: 'danger', title: revoke ? 'Revoke membership?' : 'Reject this payment?', confirmLabel: revoke ? 'Revoke membership' : 'Reject payment',
+          message: revoke ? 'Their membership ends now. They are told their payment could not be verified and need to pay again to rejoin events.' : 'They are told their payment could not be verified and can pay again.',
+          input: { label: 'Note for the member', placeholder: 'For example: the amount did not match', optional: true } })
         if (note === null) return
-        await adminReject(m.id, note.trim() || undefined)
+        await adminReject(m.id, note || undefined)
       }
       await Promise.all([loadSummary(), tab === 'all' ? refreshList() : undefined])
     } catch (x) { setErr((x as Error).message) }
@@ -302,7 +309,7 @@ function SettingsPanel({ onSaved }: { onSaved: (price: number) => void }) {
   useEffect(() => { paymentSettings().then(setCfg).catch(x => setMsg({ ok: false, text: (x as Error).message })) }, [])
 
   async function removeQr() {
-    if (!window.confirm('Remove the payment QR? Members will see a sample QR until you upload a new one.')) return
+    if (!await confirmDialog({ tone: 'danger', title: 'Remove the payment QR?', message: 'Members will see a sample QR until you upload a new one.', confirmLabel: 'Remove QR' })) return
     const f = new FormData()
     f.set('remove_qr', '1')
     setBusy(true); setMsg(null)

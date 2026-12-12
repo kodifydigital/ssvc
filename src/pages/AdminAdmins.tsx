@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { confirmDialog } from '../components/Dialog'
 import { adminAdd, adminRemove, adminTeam, ApiError, type AdminPerson } from '../lib/api'
 import { LoadingBlock, Spinner } from '../components/Loading'
 import { useAutoRefresh } from '../lib/useAutoRefresh'
@@ -24,7 +25,7 @@ export default function AdminAdmins() {
   }
 
   async function remove(p: AdminPerson) {
-    if (!window.confirm(`Remove ${p.email} as an admin? They lose access to the admin console straight away.`)) return
+    if (!await confirmDialog({ tone: 'danger', title: 'Remove this admin?', subject: p.email, message: 'They lose access to the admin console straight away. They stay a member if they have a club profile.', confirmLabel: 'Remove admin' })) return
     setErr(''); setOk('')
     try { setTeam(await adminRemove(p.email)); setOk(`${p.email} is no longer an admin.`) } catch (x) { setErr((x as Error).message) }
   }

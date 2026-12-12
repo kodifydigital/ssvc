@@ -14,6 +14,7 @@ import ForgotPassword from './pages/ForgotPassword'
 import Notifications from './pages/Notifications'
 import Legal from './pages/Legal'
 import ConsentGate from './components/ConsentGate'
+import DialogHost from './components/Dialog'
 import { AdminDashboard, AdminLogin } from './pages/Admin'
 
 export default function App() {
@@ -34,6 +35,7 @@ export default function App() {
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
   return (
     <>
+      <DialogHost />
       {!pathname.startsWith('/admin') && <Nav />}
       {!pathname.startsWith('/admin') && <PushPrompt />}
       {!pathname.startsWith('/admin') && <InstallBanner />}

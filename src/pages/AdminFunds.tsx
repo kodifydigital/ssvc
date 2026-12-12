@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { confirmDialog } from '../components/Dialog'
 import { adminLedger, adminLedgerDelete, adminLedgerSave, ApiError, type LedgerEntry } from '../lib/api'
 import { LoadingBlock, Spinner } from '../components/Loading'
 import Select from '../components/Select'
@@ -29,7 +30,7 @@ export default function AdminFunds() {
   const editing = form?.id ? data.data.find(r => r.id === form.id) : undefined
 
   async function remove(r: LedgerEntry) {
-    if (!window.confirm(`Delete "${r.title}" (${rm(r.amount)})? It is removed from the reports too.`)) return
+    if (!await confirmDialog({ tone: 'danger', title: 'Delete this entry?', subject: r.title, subjectNote: rm(r.amount), message: 'It is removed from the reports too.', confirmLabel: 'Delete' })) return
     setErr(''); setMsg('')
     try { await adminLedgerDelete(r.id); setMsg('Deleted.'); await load() } catch (x) { setErr((x as Error).message) }
   }

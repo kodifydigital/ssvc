@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { confirmDialog } from '../components/Dialog'
 import { adminAnnouncements, adminSendAnnouncement, ApiError, type Announcement } from '../lib/api'
 import { LoadingBlock, Spinner } from '../components/Loading'
 import { useAutoRefresh } from '../lib/useAutoRefresh'
@@ -24,7 +25,7 @@ export default function AdminAnnouncements() {
   async function send(e: FormEvent) {
     e.preventDefault()
     setErr(''); setOk(''); setFieldErr({})
-    if (!window.confirm(`Send "${title.trim()}" to ${count} member${count === 1 ? '' : 's'} now? It cannot be taken back.`)) return
+    if (!await confirmDialog({ tone: 'info', title: 'Send announcement?', subject: title.trim(), subjectNote: `To ${count} member${count === 1 ? '' : 's'} (${audience === 'all' ? 'all members' : 'active members'})`, message: 'Each member gets a phone alert and a notice in the app. It cannot be taken back once sent.', confirmLabel: `Send to ${count}` })) return
     setBusy(true)
     try {
       const a = await adminSendAnnouncement({ title, body, audience })
