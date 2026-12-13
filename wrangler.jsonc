@@ -1,0 +1,18 @@
+{
+  "name": "ssvc-test",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Run the Worker near the Singapore database instead of next to each visitor.
+  "placement": { "mode": "smart" },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    // The schema is already applied to the live database, and the Worker has no file system to read it from.
+    "SKIP_SCHEMA": "1"
+  },
+  "triggers": { "crons": ["0 5 * * *", "0 10 * * *"] }
+}

@@ -38,6 +38,7 @@ export class HttpError extends Error {
 
 let ready = null
 export function ensureSchema() {
+  if (process.env.SKIP_SCHEMA) return Promise.resolve()
   ready ||= (async () => {
     const sql = readFileSync(new URL('../sql/schema.sql', import.meta.url), 'utf8')
     for (const stmt of sql.split(/;\s*\n/).map(s => s.trim()).filter(s => s && !/^--[^\n]*$/.test(s))) await db().query(stmt)
