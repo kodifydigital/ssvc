@@ -11,7 +11,8 @@ const json = (status, body) => new Response(JSON.stringify(body), { status, head
 // A Worker may not reuse a database connection that was opened during another request, so the shared pool of the Vercel
 // version is replaced by one connection per request (opened on first use, closed after the response is sent).
 const als = new AsyncLocalStorage()
-const newClient = () => new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: true } })
+let hyperdrive = null // the Hyperdrive binding, set per request below
+const newClient = () => new pg.Client(hyperdrive ? { connectionString: hyperdrive.connectionString } : { connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: true } })
 const requestClient = async () => {
   const s = als.getStore()
   if (!s) throw new Error('No request context')
@@ -33,7 +34,8 @@ setDb({
 })
 
 export default {
-  async fetch(request, _env, ctx) {
+  async fetch(request, env, ctx) {
+    hyperdrive = env.HYPERDRIVE || null
     const store = { client: null }
     try {
       return await als.run(store, () => serve(request))
@@ -43,7 +45,8 @@ export default {
   },
 
   // Cron Trigger (see wrangler.jsonc). The Vercel version calls /api/cron with a secret instead.
-  async scheduled(_event, _env, ctx) {
+  async scheduled(_event, env, ctx) {
+    hyperdrive = env.HYPERDRIVE || null
     const store = { client: null }
     ctx.waitUntil(als.run(store, async () => {
       try { await syncAll() } finally { await store.client?.end().catch(() => {}) }

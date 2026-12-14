@@ -10,9 +10,12 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
+  // Keeps database connections open next to Neon and shares them between requests (caching is off in the config).
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "ed9e9935df51415bb3a8794403ad4331" }],
   "vars": {
     // The schema is already applied to the live database, and the Worker has no file system to read it from.
     "SKIP_SCHEMA": "1"
   },
-  "triggers": { "crons": ["0 5 * * *", "0 10 * * *"] }
+  // No cron triggers in the test: the live Vercel site already runs the daily syncs against the same database.
+  "triggers": { "crons": [] }
 }
