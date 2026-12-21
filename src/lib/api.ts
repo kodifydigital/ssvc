@@ -90,7 +90,7 @@ export interface PaymentSettings {
 }
 export const paymentSettings = () => call<PaymentSettings>('GET', '/payment-settings')
 const readDataUrl = (file: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error('Could not read the image.')); r.readAsDataURL(file) })
-/** Saves payment settings. The QR image is stored in the database as a data URL (Vercel has no writable disk). */
+/** Saves payment settings. The QR image is stored in the database as a data URL (a Worker has no writable disk). */
 export async function saveSettings(f: FormData) {
   const body: Record<string, unknown> = {}
   for (const [k, v] of f.entries()) {

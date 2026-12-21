@@ -1,5 +1,4 @@
 // Cloudflare Worker entry: the same API (server/app.js) behind the same /api paths, plus the built site as static assets.
-// Test branch only. The live site still runs on Vercel.
 import pg from 'pg'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { handle } from '../server/app.js'
@@ -8,8 +7,8 @@ import { setDb } from '../server/db.js'
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
-// A Worker may not reuse a database connection that was opened during another request, so the shared pool of the Vercel
-// version is replaced by one connection per request (opened on first use, closed after the response is sent).
+// A Worker may not reuse a database connection that was opened during another request, so the shared pool of the old
+// Vercel version is replaced by one connection per request (opened on first use, closed after the response is sent).
 const als = new AsyncLocalStorage()
 let hyperdrive = null // the Hyperdrive binding, set per request below
 const newClient = () => new pg.Client(hyperdrive ? { connectionString: hyperdrive.connectionString } : { connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: true } })
@@ -44,7 +43,7 @@ export default {
     }
   },
 
-  // Cron Trigger (see wrangler.jsonc). The Vercel version calls /api/cron with a secret instead.
+  // Cron Trigger (see wrangler.jsonc).
   async scheduled(_event, env, ctx) {
     hyperdrive = env.HYPERDRIVE || null
     const store = { client: null }
@@ -58,7 +57,7 @@ async function serve(request) {
   const url = new URL(request.url)
   const path = url.pathname.replace(/^\/api/, '').replace(/\/+$/, '') || '/'
 
-  // Same shape as Vercel's req object, so server/app.js is unchanged.
+  // Plain request object, so server/app.js is unchanged.
   const headers = Object.fromEntries(request.headers)
   headers['x-forwarded-for'] ||= request.headers.get('cf-connecting-ip') || ''
 

@@ -1,4 +1,4 @@
-// All API routes in one place. api/[...path].js (Vercel) calls handle(); tests call it directly.
+// All API routes in one place. worker/index.js calls handle(); tests call it directly.
 import { query, tx, ensureSchema, HttpError } from './db.js'
 import { currentUser, identity, requireUser, requireMember, requireAdmin, requireSuperAdmin, isSuperEmail, adminEmails } from './auth.js'
 import * as ev from './events.js'

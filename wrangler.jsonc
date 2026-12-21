@@ -19,6 +19,6 @@
     // The schema is already applied to the live database, and the Worker has no file system to read it from.
     "SKIP_SCHEMA": "1"
   },
-  // Same schedule as the Vercel crons: daily payment-deadline syncs.
+  // Daily payment-deadline syncs.
   "triggers": { "crons": ["0 5 * * *", "0 10 * * *"] }
 }
