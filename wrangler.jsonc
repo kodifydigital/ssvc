@@ -5,7 +5,7 @@
   "compatibility_flags": ["nodejs_compat"],
   // Run the Worker near the Singapore database instead of next to each visitor.
   // Live address (the kodifydigital.com zone is already on this Cloudflare account).
-  "workers_dev": true,
+  "workers_dev": false,
   "routes": [{ "pattern": "ssvc.kodifydigital.com", "custom_domain": true }],
   "placement": { "mode": "smart" },
   "assets": {
