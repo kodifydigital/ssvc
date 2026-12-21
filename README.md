@@ -1,6 +1,6 @@
 # SSVC: Shrimp Spikers Volleyball Club
 
-Membership and events app for the club. One Vercel project: a React site plus API functions, **Neon** (Postgres) for data and **Clerk** for sign-in.
+Membership and events app for the club. One **Cloudflare Worker** (live at https://ssvc.kodifydigital.com): a React site plus the API, **Neon** (Postgres) for data and **Clerk** for sign-in.
 
 - Members sign up (Clerk), fill the 3-step club form, and pay later or now: scan the bank QR, send the receipt on WhatsApp, tap "I have paid". An admin approves.
 - One yearly membership. Price is RM50 by default and the admin can change it. The 12 months start from the payment date.
@@ -13,11 +13,14 @@ The earlier Laravel version is kept in git at the tag `laravel-final`.
 
 ```
 src/            React app (Vite, Tailwind v4, framer-motion)
-api/[...path].js  the one Vercel Function (catch-all)
+worker/index.js   Cloudflare Worker entry: the API behind /api, the built site as static assets, cron handler
+wrangler.jsonc    Worker config: custom domain, Hyperdrive (Neon), daily crons
+public/_headers   security headers for the site
+api/[...path].js  the old Vercel Function (kept for reference)
 server/         routes (app.js), event rules (events.js), Clerk auth (auth.js), Neon access (db.js)
 sql/schema.sql  tables (the API also creates them on first request)
 tests/          API tests on an in-memory Postgres: npm test
-vercel.json     rewrites + a daily cron that applies payment deadlines
+vercel.json     the old Vercel config (not used now)
 ```
 
 ## Environment variables
@@ -32,7 +35,25 @@ See `.env.example`. Set these in Vercel (Project Settings > Environment Variable
 | `ADMIN_EMAILS` | Comma separated emails of the **super admins**. They log in at `/admin/login` and can add or remove other admins from the Admins page. |
 | `CRON_SECRET` | Any long random string |
 
-## Deploy (Vercel + Neon + Clerk)
+## Deploy (Cloudflare Workers, current)
+
+The site runs on Cloudflare Workers (free plan), with **Neon** through Hyperdrive and **Clerk** for sign-in. `npx wrangler login` once, then:
+
+```
+npm install
+VITE_CLERK_PUBLISHABLE_KEY=pk_live_... npm run build
+npx wrangler deploy
+```
+
+**Always set `VITE_CLERK_PUBLISHABLE_KEY` to the live `pk_live_...` key when building.** The key is baked into the built site. Without it the build uses the test key from `.env.local`, and sign-in breaks on the live domain. (PowerShell: `$env:VITE_CLERK_PUBLISHABLE_KEY="pk_live_..."; npm run build`.)
+
+- **Secrets** (set once with `npx wrangler secret put NAME`, never in git): `CLERK_SECRET_KEY` (the `sk_live_...` key, Clerk > API keys, the `cloudflare-production` key), `DATABASE_URL`, `ADMIN_EMAILS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. The Worker connects to Neon through the Hyperdrive binding in `wrangler.jsonc`.
+- **Domain**: `ssvc.kodifydigital.com` is a Workers custom domain (the zone is on the same Cloudflare account). The Clerk records under `*.ssvc.kodifydigital.com` must stay.
+- **Crons**: `0 5` and `0 10` UTC (in `wrangler.jsonc`) apply payment deadlines.
+- **Pushing to GitHub does not deploy**. Run `npx wrangler deploy` after each change.
+- `workers.dev` is turned off on purpose.
+
+## Deploy (old: Vercel + Neon + Clerk)
 
 1. **Neon**: create a project, copy the connection string.
 2. **Clerk**: create an application (email + password sign-in), copy both keys. Under Domains, add your production domain when you have one.
