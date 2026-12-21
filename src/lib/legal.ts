@@ -9,7 +9,7 @@ export const CLUB = {
   contactEmail: '', // e.g. 'admin@yourclub.com'. Leave empty to show "contact the club admin on WhatsApp" instead.
   address: '', // optional postal address
 }
-export const UPDATED = '12 December 2026'
+export const UPDATED = '21 December 2026'
 
 export type Lang = 'en' | 'ms'
 export interface Section { h: string; p?: string[]; ul?: string[] }
@@ -42,7 +42,7 @@ export const PRIVACY: Record<Lang, Doc> = {
       ], p: ['We do not sell your personal data and we do not use it for advertising.'] },
       { h: '3. Who we share it with', ul: [
         'Club admins and committee members, only as far as they need it to run the club. Their actions in the app are logged.',
-        'Service providers that process data for us: Clerk (sign-in and account security), Vercel (hosting), Neon (database, hosted in Singapore), and the push-notification services of your phone or browser maker (for example Google, Apple, Microsoft, Mozilla) to deliver alerts.',
+        'Service providers that process data for us: Clerk (sign-in and account security), Cloudflare (hosting), Neon (database, hosted in Singapore), and the push-notification services of your phone or browser maker (for example Google, Apple, Microsoft, Mozilla) to deliver alerts.',
         'Event or tournament organisers and insurers, only where this is needed for you to take part in an activity and is allowed by law.',
         'Government or law enforcement authorities, where the law requires it.',
       ], p: ['Other members cannot see your personal data in this app.'] },
@@ -91,7 +91,7 @@ export const PRIVACY: Record<Lang, Doc> = {
       ], p: ['Kami tidak menjual data peribadi anda dan tidak menggunakannya untuk pengiklanan.'] },
       { h: '3. Dengan siapa kami berkongsi', ul: [
         'Admin dan ahli jawatankuasa kelab, hanya setakat yang perlu untuk menguruskan kelab. Tindakan mereka dalam aplikasi direkodkan.',
-        'Penyedia perkhidmatan yang memproses data untuk kami: Clerk (log masuk dan keselamatan akaun), Vercel (pengehosan), Neon (pangkalan data, dihoskan di Singapura), dan perkhidmatan notifikasi bagi pengeluar telefon atau pelayar anda (contohnya Google, Apple, Microsoft, Mozilla) untuk menghantar makluman.',
+        'Penyedia perkhidmatan yang memproses data untuk kami: Clerk (log masuk dan keselamatan akaun), Cloudflare (pengehosan), Neon (pangkalan data, dihoskan di Singapura), dan perkhidmatan notifikasi bagi pengeluar telefon atau pelayar anda (contohnya Google, Apple, Microsoft, Mozilla) untuk menghantar makluman.',
         'Penganjur acara atau pertandingan dan syarikat insurans, hanya jika perlu untuk anda menyertai sesuatu aktiviti dan dibenarkan oleh undang-undang.',
         'Pihak berkuasa kerajaan atau penguatkuasa undang-undang, jika dikehendaki oleh undang-undang.',
       ], p: ['Ahli lain tidak dapat melihat data peribadi anda dalam aplikasi ini.'] },
