@@ -16,6 +16,7 @@ import Legal from './pages/Legal'
 import ConsentGate from './components/ConsentGate'
 import DialogHost from './components/Dialog'
 import { AdminDashboard, AdminLogin } from './pages/Admin'
+import { applySeo } from './lib/seo'
 
 export default function App() {
   const { pathname } = useLocation()
@@ -33,6 +34,7 @@ export default function App() {
     return () => { cancelAnimationFrame(raf); lenis.destroy() }
   }, [])
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
+  useEffect(() => { applySeo(pathname) }, [pathname])
   return (
     <>
       <DialogHost />
